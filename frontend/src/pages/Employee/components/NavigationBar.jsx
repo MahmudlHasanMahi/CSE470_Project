@@ -28,9 +28,12 @@ import MonitorHeartRounded from "@mui/icons-material/MonitorHeartRounded";
 import ScienceRounded from "@mui/icons-material/ScienceRounded";
 import PersonRounded from "@mui/icons-material/PersonRounded";
 import LogoutRounded from "@mui/icons-material/LogoutRounded";
+import GroupsRounded from "@mui/icons-material/GroupsRounded";
+import SavingsRounded from "@mui/icons-material/SavingsRounded";
 import { Caption, lineColor } from "./SharedUI.jsx";
 import { motion } from "framer-motion";
 import { useNavigate, useLocation } from "react-router-dom";
+import { useLogout } from "../../../api/auth.api.js";
 const userAvatar = {
   width: 36,
   height: 36,
@@ -38,7 +41,7 @@ const userAvatar = {
   fontSize: 13.5,
   fontWeight: 700,
 };
-const NAV_GROUPS = [
+const EMPLOYEE_NAV_GROUPS = [
   {
     group: "Overview",
     items: [{ id: "dashboard", label: "Dashboard", Icon: GridViewRounded }],
@@ -50,14 +53,68 @@ const NAV_GROUPS = [
       { id: "transactions", label: "Transactions", Icon: SwapHorizRounded },
       { id: "analytics", label: "Spending Analysis", Icon: InsightsRounded },
       { id: "budgets", label: "Monthly Budgets", Icon: PieChartRounded },
+      { id: "ledger", label: "Ledger", Icon: ReceiptLongRounded },
+      { id: "recurring", label: "Recurring Payments", Icon: AutorenewRounded },
+    ],
+  },
+  {
+    group: "Insights",
+    items: [
+      {
+        id: "financial-health",
+        label: "Financial Health",
+        Icon: MonitorHeartRounded,
+      },
+      {
+        id: "financial-scenarios",
+        label: "Scenario Planning",
+        Icon: ScienceRounded,
+      },
+    ],
+  },
+  {
+    group: "Security & Monitoring",
+    items: [
+      {
+        id: "notifications",
+        label: "Notifications",
+        Icon: NotificationsRounded,
+        badgeKey: "notifications",
+      },
+    ],
+  },
+  {
+    group: "Account",
+    items: [
+      { id: "profile", label: "My Profile", Icon: PersonRounded },
+      { id: "settings", label: "Settings", Icon: SettingsRounded },
+      { id: "logout", label: "Logout", Icon: LogoutRounded },
+    ],
+  },
+];
+
+const MANAGER_NAV_GROUPS = [
+  {
+    group: "Overview",
+    items: [{ id: "dashboard", label: "Dashboard", Icon: GridViewRounded }],
+  },
+  {
+    group: "Financial Management",
+    items: [
+      { id: "wallets", label: "Wallets", Icon: AccountBalanceWalletRounded },
+      { id: "transactions", label: "Transactions", Icon: SwapHorizRounded },
+      { id: "analytics", label: "Spending Analysis", Icon: InsightsRounded },
       {
         id: "approvals",
         label: "Approvals",
         Icon: FactCheckRounded,
         badgeKey: "approvals",
       },
+      { id: "budgets", label: "Budgets", Icon: PieChartRounded },
       { id: "ledger", label: "Ledger", Icon: ReceiptLongRounded },
+      { id: "team-ledger", label: "Team Ledger", Icon: GroupsRounded },
       { id: "recurring", label: "Recurring Payments", Icon: AutorenewRounded },
+      { id: "savings", label: "Savings Goals", Icon: SavingsRounded },
     ],
   },
   {
@@ -111,14 +168,20 @@ const NavigationBar = ({
 }) => {
   const navigate = useNavigate();
   const location = useLocation();
+  const logout = useLogout();
 
   const currentTab = location.pathname.split("/")[2] || "dashboard";
-  const basePath = location.pathname.split("/")[1];
-  const selectedTab = location.pathname.split("/")[2] || "dashboard";
+  const basePath = location.pathname.split("/")[1] || "employee";
+  const navGroups =
+    basePath === "manager" ? MANAGER_NAV_GROUPS : EMPLOYEE_NAV_GROUPS;
 
   const handleNav = (id) => {
-  navigate(`/${basePath}/${id.toLowerCase()}`);
-};
+    if (id === "logout") {
+      logout.mutate();
+      return;
+    }
+    navigate(`/${basePath}/${id.toLowerCase()}`);
+  };
 
   const mini = collapsed;
   return (
@@ -184,7 +247,7 @@ const NavigationBar = ({
 
       {/* Sections */}
       <Box sx={{ flex: 1, overflowY: "auto", pr: 0.25 }}>
-        {NAV_GROUPS.map(({ group, items }) => {
+        {navGroups.map(({ group, items }) => {
           return (
             <Box key={group} sx={{ mb: 2 }}>
               {!mini && (

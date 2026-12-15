@@ -298,13 +298,16 @@ export function StatCard({
 const STATUS_TONES = {
   success: ["Posted", "Succeeded", "Active", "Approved", "Paid", "On Track"],
   primary: ["Ahead"],
-  warning: ["Pending", "Warning", "Awaiting Hold Capture"],
+  warning: ["Pending", "Pending approval", "Warning", "Awaiting Hold Capture"],
   error: ["Failed", "Declined", "Rejected", "Over Budget", "Frozen"],
 };
 
 export function StatusChip({ status = "", size = "small" }) {
-  // API values may be lower-case ("pending", "approved"); they map to the same tones
-  const label = status.charAt(0).toUpperCase() + status.slice(1);
+  // API values may be lower-case ("pending", "approved") or snake_case
+  // ("pending_approval"); both map to the same human labels and tones.
+  const label = status
+    .replace(/_/g, " ")
+    .replace(/^\w/, (c) => c.toUpperCase());
   const color =
     Object.keys(STATUS_TONES).find((tone) =>
       STATUS_TONES[tone].includes(label),
