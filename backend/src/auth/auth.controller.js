@@ -65,8 +65,11 @@ export class AuthController {
     const r = await this.auth.login(body, {
       userAgent: req.headers['user-agent'],
     });
+
     this.setAuthCookies(res, r.accessToken, r.refreshToken);
-    return { user: r.user };
+
+    const redirectTo = r.user.role === 'manager' ? '/manager/' : '/employee/';
+    return { user: r.user, redirectTo };
   }
 
   @Public()
