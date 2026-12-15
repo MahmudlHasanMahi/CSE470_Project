@@ -29,6 +29,7 @@ model User {
   walletMemberships WalletMember[]
 
   createdTxns Txn[] @relation("TxnCreatedBy")
+  approvals   Txn[] @relation("TxnApprover")
   categories  Category[]
   budgets     Budget[]
 
@@ -110,6 +111,8 @@ model Department {
   @@map("department")
 }
 
+
+
 model Wallet {
   id           String   @id @default(uuid())
   name         String
@@ -120,6 +123,10 @@ model Wallet {
   currency     String   @default("BDT")
   status       String   @default("active")
   createdAt    DateTime @default(now()) @map("created_at")
+
+  perTransactionLimit Decimal? @map("per_transaction_limit") @db.Decimal(14, 2)
+  dailyLimit          Decimal? @map("daily_limit") @db.Decimal(14, 2)
+  monthlyLimit        Decimal? @map("monthly_limit") @db.Decimal(14, 2)
 
   user       User?          @relation(fields: [userId], references: [id], onDelete: Restrict)
   department Department?    @relation(fields: [departmentId], references: [id], onDelete: Restrict)
@@ -133,6 +140,8 @@ model Wallet {
   @@map("wallet")
 }
 
+
+
 model WalletMember {
   id                  String   @id @default(uuid())
   walletId            String   @map("wallet_id")
@@ -141,7 +150,6 @@ model WalletMember {
   perTransactionLimit Decimal? @map("per_transaction_limit") @db.Decimal(14, 2)
   dailyLimit          Decimal? @map("daily_limit") @db.Decimal(14, 2)
   monthlyLimit        Decimal? @map("monthly_limit") @db.Decimal(14, 2)
-  rules               Json     @default("{}")
   status              String   @default("active")
 
   createdAt DateTime @default(now()) @map("created_at")
@@ -153,6 +161,7 @@ model WalletMember {
   @@unique([walletId, userId])
   @@map("wallet_member")
 }
+
 
 model ExternalAccount {
   id            String   @id @default(uuid())
@@ -178,11 +187,17 @@ model Txn {
   categoryId          String?  @map("category_id")  // plain string until a category table exists
   amount              Decimal  @db.Decimal(14, 2)
   status              String   @default("pending")
+  paymentMethod       String   @default("WALLET") @map("payment_method") // "CASH" | "WALLET" | "BANK_TRANSFER" | ...
   sourceWalletId      String?  @map("source_wallet_id")
   destinationWalletId String?  @map("destination_wallet_id")
   externalAccountId   String?  @map("external_account_id")
   description         String?
+  receiptPath         String?  @map("receipt_path")
+  receiptOriginalName String?  @map("receipt_original_name")
   createdBy           String   @map("created_by")
+  approverId          String?  @map("approver_id") // wallet manager who must approve a limit breach
+  approvalReason      String?  @map("approval_reason")
+  approvedAt          DateTime? @map("approved_at")
   recurringPaymentId  String?  @map("recurring_payment_id") // plain string until that table exists
   occurredAt          DateTime @default(now()) @map("occurred_at")
   createdAt           DateTime @default(now()) @map("created_at")
@@ -192,13 +207,16 @@ model Txn {
   destinationWallet   Wallet?          @relation("TxnDestination", fields: [destinationWalletId], references: [id], onDelete: Restrict)
   externalAccount     ExternalAccount? @relation(fields: [externalAccountId], references: [id], onDelete: Restrict)
   creator             User             @relation("TxnCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
+  approver            User?            @relation("TxnApprover", fields: [approverId], references: [id], onDelete: SetNull)
   category            Category?        @relation(fields: [categoryId], references: [id], onDelete: SetNull)
 
+  @@index([approverId, status])
   @@index([sourceWalletId, occurredAt])
   @@index([createdBy, occurredAt])
   @@index([destinationWalletId])
   @@index([externalAccountId])
   @@index([type])
+  @@index([paymentMethod])
   @@map("txn")
 }
 model Category {

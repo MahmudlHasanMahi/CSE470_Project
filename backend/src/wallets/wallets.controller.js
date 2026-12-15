@@ -19,17 +19,21 @@ export class WalletsController {
     this.transactionsService = transactionsService;
   }
 
+  @Get('me/transactions')
+  @Bind(Req())
+  getMyTransactions(req) {
+    return this.transactionsService.getAllTransactionForUser(req.user.id);
+  }
   @Get(':id/transactions')
   @Bind(Param('id'), Req())
   async getTransactions(id, req) {
     await this.walletsService.assertCanAccess(req.user.id, id);
-    return this.transactionsService.findForWallet(id);
+    return this.transactionsService.getTransactionForWallet(id);
   }
-  @Get('me/transactions')
-  @Bind(Param('id'), Req())
-  async getTransactions(id, req) {
-    await this.walletsService.assertCanAccess(req.user.id, id);
-    return this.transactionsService.getAllTransactionForUser(req.user.id);
+  @Get('transfer-targets')
+  @Bind(Req())
+  listTransferTargets(req) {
+    return this.walletsService.listTransferTargets(req.user.id);
   }
   @Get(':id')
   @Bind(Param('id'), Req())

@@ -39,10 +39,9 @@ export class AuthService {
   }
 
   async login({ email, password }, meta = {}) {
-    console.log(meta);
     const user = await this.prisma.user.findUnique({
       where: { email: normalize_email(email) },
-      include: { credential: true },
+      include: { credential: true, role: true },
     });
     const ok =
       user?.credential &&
@@ -55,7 +54,11 @@ export class AuthService {
 
     const { accessToken, user: safeUser } = await this.issueToken(user);
     const { raw } = await this.issueRefreshToken(user.id, meta);
-    return { accessToken, refreshToken: raw, user: safeUser };
+    return {
+      accessToken,
+      refreshToken: raw,
+      user: { ...safeUser, role: user.role?.name },
+    };
   }
 
   async issueRefreshToken(userId, meta = {}, expiresAt) {
