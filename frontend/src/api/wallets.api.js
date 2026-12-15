@@ -13,6 +13,9 @@ const getWalletById = async (walletId) =>
 const getExternalAccountById = async (accountId) =>
   (await api.get(`/wallets/external-accounts/${accountId}`)).data;
 
+const getTransferTargets = async () =>
+  (await api.get("/wallets/transfer-targets")).data;
+
 export const createExternalAccount = async (data) => {
   const response = await api.post("/wallets/external-accounts", data);
   return response.data;
@@ -25,6 +28,13 @@ export function useWalletTransactions(walletId) {
     queryKey: ["transactions", "wallet", walletId],
     queryFn: () => getWalletTransactions(walletId),
     enabled: !!walletId,
+  });
+}
+
+export function useTransferTargets() {
+  return useQuery({
+    queryKey: ["wallets", "transfer-targets"],
+    queryFn: getTransferTargets,
   });
 }
 
