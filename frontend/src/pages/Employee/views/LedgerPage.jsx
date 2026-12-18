@@ -1,22 +1,69 @@
 import { useState } from "react";
 import {
-  Alert, Box, Button, MenuItem, Paper, Stack, Table, TableBody,
-  TableCell, TableHead, TablePagination, TableRow, TextField, Typography,
+  Alert, Box, Button, Chip, MenuItem, Paper, Stack, Table,
+  TableBody, TableCell, TableContainer, TableHead, TablePagination,
+  TableRow, TextField, Typography,
 } from "@mui/material";
 import { useLedger, useCreateLedgerEntry, useImportLedger } from "../../../api/ledger.api.js";
-
+import AccountBalanceRounded from "@mui/icons-material/AccountBalanceRounded";
+import TrendingDownRounded from "@mui/icons-material/TrendingDownRounded";
+import TrendingUpRounded from "@mui/icons-material/TrendingUpRounded";
+import { StatCard } from "../components/SharedUI.jsx";
+import { useGetMyWallets, useMe } from "../../../api/users.api.js";
 
 
 const METHODS = ['CASH', 'CARD', 'BANK TRANSFER', 'MOBILE BANKING', 'WALLET'];
 const empty = { amount: '', direction: 'OUT', paymentMethod: 'CARD', occurredAt: '', description: '' };
+const formatCurrency = (value) =>
+  new Intl.NumberFormat("en-BD", {
+    style: "currency",
+    currency: "BDT",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Number(value) || 0);
+const STATUS_COLORS = {
+  COMPLETED: "success",
+  PENDING: "warning",
+  FAILED: "error",
+  REVERSED: "default",
+};
+const TYPE_COLORS = {
+  Salary: "primary",
+  Recurring: "info",
+  Imported: "warning",
+  Wallet: "secondary",
+  Manual: "default",
+};
+const transactionType = (entry) => {
+  const description = String(entry.description || "").toLowerCase();
+  if (description.startsWith("salary ")) return "Salary";
+  if (entry.source === "RECURRING") return "Recurring";
+  if (entry.source === "IMPORT") return "Imported";
+  if (entry.source === "TRANSACTION") return "Wallet";
+  return "Manual";
+};
 
 export default function LedgerPage() {
   const [page, setPage] = useState(0);
+  const { data: user } = useMe();
+  const { data: wallets = [] } = useGetMyWallets();
   const { data, isLoading } = useLedger(page + 1);
   const create = useCreateLedgerEntry();
   const importCsv = useImportLedger();
   const [form, setForm] = useState(empty);
   const [result, setResult] = useState(null);
+  const canRecord = [
+    "manager",
+    "dept_admin",
+    "department_admin",
+    "department_manager",
+    "departmental_admin",
+    "departmental_manager",
+    "admin",
+    "org_admin",
+    "organization_admin",
+  ].includes(user?.role);
+  const personalWallet = wallets.find((wallet) => wallet.userId === user?.id);
 
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
 
@@ -33,17 +80,63 @@ export default function LedgerPage() {
   };
 
   return (
-    <Box p={3}>
+    <Box p={{ xs: 1.5, sm: 3 }}>
       <Typography variant="h5" gutterBottom>Transaction Ledger</Typography>
 
       {data && (
-        <Stack direction="row" spacing={4} mb={2}>
-          <Typography>In: {data.totals.in.toFixed(2)}</Typography>
-          <Typography>Out: {data.totals.out.toFixed(2)}</Typography>
-          <Typography>Net: {data.totals.net.toFixed(2)}</Typography>
-        </Stack>
+        <Box
+          sx={{
+            display: "grid",
+            gridTemplateColumns: {
+              xs: "1fr",
+              sm: "repeat(2, minmax(0, 1fr))",
+              xl: personalWallet
+                ? "repeat(4, minmax(0, 1fr))"
+                : "repeat(3, minmax(0, 1fr))",
+            },
+            gap: 1.5,
+            mb: 3,
+          }}
+        >
+          <StatCard
+            label="Money in"
+            value={data.totals.in}
+            format={formatCurrency}
+            note="Completed ledger entries"
+            icon={<TrendingUpRounded fontSize="small" />}
+            tone="success"
+          />
+          <StatCard
+            label="Money out"
+            value={data.totals.out}
+            format={formatCurrency}
+            note="Completed ledger entries"
+            icon={<TrendingDownRounded fontSize="small" />}
+            tone="error"
+          />
+          <StatCard
+            label="Net ledger movement"
+            value={data.totals.net}
+            format={formatCurrency}
+            note="Money in minus money out"
+            icon={<AccountBalanceRounded fontSize="small" />}
+            tone={data.totals.net >= 0 ? "primary" : "warning"}
+          />
+          {personalWallet && (
+            <StatCard
+              label="Personal wallet"
+              value={personalWallet.balance}
+              format={formatCurrency}
+              note="Current available balance"
+              icon={<AccountBalanceRounded fontSize="small" />}
+              tone="primary"
+            />
+          )}
+        </Box>
       )}
 
+      {canRecord ? (
+      <>
       <Paper sx={{ p: 2, mb: 3 }}>
         <Typography variant="subtitle1" gutterBottom>Record a transaction</Typography>
         <Stack direction="row" spacing={2} flexWrap="wrap" useFlexGap>
@@ -73,30 +166,143 @@ export default function LedgerPage() {
           </Alert>
         )}
       </Paper>
+      </>
+      ) : (
+        <Alert severity="info" sx={{ mb: 3 }}>
+          Ledger entries for employee spending are recorded automatically from recurring services. Manual recording and CSV imports are restricted to managers and admins.
+        </Alert>
+      )}
 
-      <Paper sx={{ overflowX: "auto" }}>
-        <Table size="small">
-          <TableHead>
-            <TableRow>
-              {['Date', 'Reference', 'Description', 'Dir', 'Amount', 'Method', 'Status', 'Source'].map((h) => <TableCell key={h}>{h}</TableCell>)}
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {isLoading && <TableRow><TableCell colSpan={8}>Loading...</TableCell></TableRow>}
-            {data?.items.map((t) => (
-              <TableRow key={t.id}>
-                <TableCell>{new Date(t.occurredAt).toLocaleDateString()}</TableCell>
-                <TableCell>{t.reference}</TableCell>
-                <TableCell>{t.description}</TableCell>
-                <TableCell>{t.direction}</TableCell>
-                <TableCell>{Number(t.amount).toFixed(2)}</TableCell>
-                <TableCell>{t.paymentMethod}</TableCell>
-                <TableCell>{t.status}</TableCell>
-                <TableCell>{t.source}</TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+      <Paper sx={{ p: { xs: 1.75, sm: 2.25 }, mb: 1.5, borderRadius: 3 }}>
+        <Stack direction="row" justifyContent="space-between" alignItems="center">
+          <Box>
+            <Typography variant="h6" fontWeight={700}>Recent activity</Typography>
+            <Typography variant="body2" color="text.secondary">
+              A clear view of money in and money out
+            </Typography>
+          </Box>
+          <Chip
+            size="small"
+            variant="outlined"
+            label={`${data?.total || 0} entries`}
+          />
+        </Stack>
+      </Paper>
+      {isLoading ? (
+        <Paper sx={{ p: 4, textAlign: "center", borderRadius: 3 }}>
+          <Typography color="text.secondary">Loading ledger entries…</Typography>
+        </Paper>
+      ) : data?.items.length ? (
+        <Paper sx={{ borderRadius: 3, overflow: "hidden" }}>
+          <TableContainer sx={{ maxHeight: "70vh" }}>
+            <Table stickyHeader size="medium" sx={{ minWidth: 970 }}>
+              <TableHead>
+                <TableRow>
+                  {[
+                    "Date",
+                    "Transaction details",
+                    "Type",
+                    "Method",
+                    "Status",
+                    "Money in (BDT)",
+                    "Money out (BDT)",
+                  ].map((heading) => (
+                    <TableCell
+                      key={heading}
+                      align={heading.startsWith("Money") ? "right" : "left"}
+                      sx={{
+                        bgcolor: "background.default",
+                        color: "text.secondary",
+                        fontWeight: 700,
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {heading}
+                    </TableCell>
+                  ))}
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {data.items.map((entry) => {
+                  const isIncome = entry.direction === "IN";
+                  const type = transactionType(entry);
+                  return (
+                    <TableRow
+                      key={entry.id}
+                      hover
+                      sx={{
+                        "&:last-child td": { borderBottom: 0 },
+                        "&:hover": { bgcolor: "action.hover" },
+                      }}
+                    >
+                      <TableCell sx={{ whiteSpace: "nowrap" }}>
+                        {new Date(entry.occurredAt).toLocaleDateString(undefined, {
+                          timeZone: "UTC",
+                        })}
+                      </TableCell>
+                      <TableCell sx={{ minWidth: 260, maxWidth: 380 }}>
+                        <Typography variant="body2" fontWeight={700} noWrap title={entry.description || entry.reference}>
+                          {entry.description || "Transaction"}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary" noWrap title={entry.reference}>
+                          Ref {entry.reference}
+                        </Typography>
+                      </TableCell>
+                      <TableCell>
+                        <Chip
+                          size="small"
+                          variant="outlined"
+                          color={TYPE_COLORS[type]}
+                          label={type}
+                        />
+                      </TableCell>
+                      <TableCell sx={{ whiteSpace: "nowrap" }}>
+                        {String(entry.paymentMethod || "").replace(/_/g, " ")}
+                      </TableCell>
+                      <TableCell>
+                        <Chip
+                          size="small"
+                          color={STATUS_COLORS[entry.status] || "default"}
+                          label={entry.status}
+                        />
+                      </TableCell>
+                      <TableCell
+                        align="right"
+                        sx={{
+                          color: isIncome ? "success.dark" : "text.disabled",
+                          fontWeight: isIncome ? 700 : 400,
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {isIncome ? Number(entry.amount).toFixed(2) : "—"}
+                      </TableCell>
+                      <TableCell
+                        align="right"
+                        sx={{
+                          color: isIncome ? "text.disabled" : "error.dark",
+                          fontWeight: isIncome ? 400 : 700,
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {isIncome ? "—" : Number(entry.amount).toFixed(2)}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        </Paper>
+      ) : (
+        <Paper sx={{ p: { xs: 3, sm: 5 }, textAlign: "center", borderRadius: 3 }}>
+          <Typography variant="h6" fontWeight={700}>No ledger entries yet</Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+            Recurring-service payments will appear here as they are recorded.
+          </Typography>
+        </Paper>
+      )}
+      {data && (
+        <Paper sx={{ mt: 1.5, borderRadius: 2.5 }}>
         <TablePagination
           component="div"
           count={data?.total || 0}
@@ -105,7 +311,8 @@ export default function LedgerPage() {
           rowsPerPageOptions={[20]}
           onPageChange={(_, nextPage) => setPage(nextPage)}
         />
-      </Paper>
+        </Paper>
+      )}
     </Box>
   );
 }

@@ -18,6 +18,8 @@ import { FinancialScenariosModule } from './financial-scenarios/financial-scenar
 import { LedgerModule } from './ledger/ledger.module';
 import { RecurringPaymentsModule } from './recurring-payments/recurring-payment.module';
 
+import { PaymentNotificationModule } from './payment-notification/payment-notification.module';
+
 @Module({
   imports: [
     PrismaModule,
@@ -34,6 +36,7 @@ import { RecurringPaymentsModule } from './recurring-payments/recurring-payment.
 
     LedgerModule,
     RecurringPaymentsModule,
+    PaymentNotificationModule,
   ],
   controllers: [HealthController],
 })

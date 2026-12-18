@@ -5,6 +5,7 @@ export const useLedger = (page = 1, limit = 20) =>
   useQuery({
     queryKey: ['ledger', page, limit],
     queryFn: () => api.get('/ledger', { params: { page, limit } }).then((r) => r.data),
+    refetchInterval: 60_000,
   });
 
 export const useTeamLedger = (page = 1, limit = 20) =>

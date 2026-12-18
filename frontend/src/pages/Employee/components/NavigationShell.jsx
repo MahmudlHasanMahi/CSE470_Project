@@ -48,6 +48,7 @@ import { ROLES, money } from "../mockData.js";
 import NavigationBar from "./NavigationBar.jsx";
 import { useMe } from "../../../api/users.api.js";
 import { useLogout } from "../../../api/auth.api.js";
+import { useUnreadPaymentCount } from "../../../api/payment-notifications.api.js";
 
 export const NAV_GROUPS = [
   {
@@ -264,12 +265,12 @@ export function NavigationShell({
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [notifAnchor, setNotifAnchor] = useState(null);
   const [profileAnchor, setProfileAnchor] = useState(null);
   const [roleAnchor, setRoleAnchor] = useState(null);
   const navigate = useNavigate();
   const location = useLocation();
   const logout = useLogout();
+  const { data: paymentAlertCount = 0 } = useUnreadPaymentCount();
   const basePath = location.pathname.split("/")[1] || "employee";
 
   const { data: user, isLoading, error } = useMe();
@@ -443,12 +444,13 @@ export function NavigationShell({
             </Menu>
 
             <IconButton
-              onClick={(e) => setNotifAnchor(e.currentTarget)}
+              aria-label={`${paymentAlertCount} unread payment alerts`}
+              onClick={() => navigate(`/${basePath}/due-alerts`)}
               sx={iconBox}
             >
-              {/* <Badge badgeContent={unreadCount} color="primary">
+              <Badge badgeContent={paymentAlertCount} color="primary">
                 <NotificationsRounded fontSize="small" />
-              </Badge> */}
+              </Badge>
             </IconButton>
 
             <IconButton

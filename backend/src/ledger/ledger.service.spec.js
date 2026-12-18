@@ -32,10 +32,50 @@ const makePrisma = ({
     ),
   },
   ledgerEntry: {
+    create: jest.fn().mockResolvedValue({}),
     findMany: jest.fn().mockResolvedValue([]),
     count: jest.fn().mockResolvedValue(0),
     aggregate: jest.fn().mockResolvedValue({ _sum: { amount: null } }),
   },
+  txn: { findMany: jest.fn().mockResolvedValue([]) },
+});
+
+describe('LedgerService manual recording', () => {
+  it('prevents employees from recording or importing ledger entries', async () => {
+    const prisma = makePrisma({ roleName: 'employee' });
+    const service = new LedgerService(prisma);
+
+    await expect(
+      service.create('employee-1', {
+        amount: 5000,
+        direction: 'IN',
+        paymentMethod: 'CASH',
+        occurredAt: new Date().toISOString(),
+      }),
+    ).rejects.toThrow(ForbiddenException);
+    await expect(
+      service.importCsv('employee-1', { csv: '', fileName: 'ledger.csv' }),
+    ).rejects.toThrow(ForbiddenException);
+    expect(prisma.ledgerEntry.create).not.toHaveBeenCalled();
+  });
+
+  it('allows managers to record ledger entries', async () => {
+    const prisma = makePrisma({ roleName: 'manager' });
+    const service = new LedgerService(prisma);
+
+    await service.create('manager-1', {
+      amount: 5000,
+      direction: 'OUT',
+      paymentMethod: 'WALLET',
+      occurredAt: new Date().toISOString(),
+    });
+
+    expect(prisma.ledgerEntry.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ userId: 'manager-1', source: 'MANUAL' }),
+      }),
+    );
+  });
 });
 
 describe('LedgerService.listTeam', () => {
