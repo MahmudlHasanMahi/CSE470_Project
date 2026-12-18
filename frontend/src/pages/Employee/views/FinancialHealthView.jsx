@@ -7,7 +7,7 @@ import {
   Chip,
   CircularProgress,
   Collapse,
-  Snackbar,
+  LinearProgress,
   TextField,
   Typography,
 } from "@mui/material";
@@ -15,7 +15,6 @@ import AccountBalanceWalletRounded from "@mui/icons-material/AccountBalanceWalle
 import TrendingUpRounded from "@mui/icons-material/TrendingUpRounded";
 import TrendingDownRounded from "@mui/icons-material/TrendingDownRounded";
 import SavingsRounded from "@mui/icons-material/SavingsRounded";
-import PaymentsRounded from "@mui/icons-material/PaymentsRounded";
 import ScienceRounded from "@mui/icons-material/ScienceRounded";
 import InfoOutlined from "@mui/icons-material/InfoOutlined";
 import {
@@ -35,7 +34,10 @@ import {
 } from "recharts";
 import { Stagger } from "../motion.jsx";
 import { Btn, Caption, EmptyState, Meter, Panel, StatCard } from "../components/SharedUI.jsx";
-import { useFinancialDashboard } from "../../../api/financial-health.api.js";
+import {
+  useFinancialDashboard,
+  useScoreHistory,
+} from "../../../api/financial-health.api.js";
 import {
   apiErrorMessage,
   currentMonthKey,
@@ -47,6 +49,7 @@ import {
 
 const CHART_COLORS = ["#7743DB", "#C3ACD0", "#2B2140", "#E0A458", "#4FA095", "#D96C75", "#8D7AA8"];
 const SEVERITY = { positive: "success", warning: "warning", error: "error", info: "info" };
+const SHOW_LOANS_BUTTON = false; // Enable when /employee/loans is registered.
 const grid = (min) => ({
   display: "grid",
   gridTemplateColumns: `repeat(auto-fit, minmax(${min}px, 1fr))`,
@@ -59,8 +62,8 @@ export default function FinancialHealthView() {
   const navigate = useNavigate();
   const [month, setMonth] = useState(null); // null = current month
   const [showNotes, setShowNotes] = useState(false);
-  const [loanToast, setLoanToast] = useState(false);
   const { data, isLoading, error, refetch, isFetching } = useFinancialDashboard(month);
+  const scoreHistoryQuery = useScoreHistory(6);
 
   if (isLoading) {
     return (
@@ -84,6 +87,27 @@ export default function FinancialHealthView() {
   const { summary, comparison, history, projection, wallets } = data;
   const personal = wallets.personal;
   const hasExpenses = data.categoryBreakdown.some((c) => c.amount > 0);
+  const health = data.health;
+  const healthScore =
+    health?.score !== null &&
+    health?.score !== undefined &&
+    Number.isFinite(Number(health.score))
+    ? Math.max(0, Math.min(100, Number(health.score)))
+    : null;
+  const previousScore =
+    health?.previousScore !== null && Number.isFinite(Number(health?.previousScore))
+      ? Number(health.previousScore)
+      : null;
+  const scoreChange =
+    healthScore !== null && previousScore !== null
+      ? healthScore - previousScore
+      : null;
+  const healthComponents = Array.isArray(health?.components) ? health.components : [];
+  const debt = data.debt || {};
+  const debtBalance = Number(debt.totalRemainingWithInterest) || 0;
+  const activeDebtCount = Number(debt.activeCount) || 0;
+  const overdueCount = Number(debt.overdueCount) || 0;
+  const overdueAmount = Number(debt.overdueAmount) || 0;
 
   const monthlyData = data.trends.monthly.map((m) => ({
     label: monthLabel(m.month, true),
@@ -144,14 +168,6 @@ export default function FinancialHealthView() {
             onClick={() => navigate("/employee/financial-scenarios")}
           >
             What-if simulator
-          </Btn>
-          {/* Loan management is a later feature: this button is the placeholder. */}
-          <Btn
-            variant="contained"
-            startIcon={<PaymentsRounded />}
-            onClick={() => setLoanToast(true)}
-          >
-            Loan management planning
           </Btn>
         </Box>
       </Box>
@@ -265,6 +281,202 @@ export default function FinancialHealthView() {
             />
           </Box>
 
+          <Panel
+            title="Financial health score"
+            subtitle="Your score is based on this month's financial activity"
+          >
+            {!health || healthScore === null ? (
+              <EmptyState
+                title="Health score unavailable"
+                description="There isn't enough information to calculate a score yet."
+              />
+            ) : (
+              <Box
+                sx={{
+                  display: "grid",
+                  gridTemplateColumns: {
+                    xs: "1fr",
+                    md: "minmax(170px, 0.7fr) 2fr",
+                  },
+                  gap: 3,
+                  alignItems: "center",
+                }}
+              >
+                <Box sx={{ display: "grid", justifyItems: "center", gap: 1 }}>
+                  <Box sx={{ position: "relative", display: "inline-flex" }}>
+                    <CircularProgress
+                      variant="determinate"
+                      value={100}
+                      size={142}
+                      thickness={4}
+                      sx={{ color: "action.hover" }}
+                      aria-hidden="true"
+                    />
+                    <CircularProgress
+                      variant="determinate"
+                      value={healthScore}
+                      size={142}
+                      thickness={4}
+                      color={
+                        healthScore >= 80
+                          ? "success"
+                          : healthScore >= 60
+                            ? "primary"
+                            : healthScore >= 40
+                              ? "warning"
+                              : "error"
+                      }
+                      sx={{ position: "absolute", left: 0 }}
+                      aria-label={`Health score ${healthScore} out of 100`}
+                    />
+                    <Box
+                      sx={{
+                        position: "absolute",
+                        inset: 0,
+                        display: "grid",
+                        placeContent: "center",
+                        textAlign: "center",
+                      }}
+                    >
+                      <Typography variant="h4" fontWeight={700}>{healthScore}</Typography>
+                      <Caption>out of 100</Caption>
+                    </Box>
+                  </Box>
+                  <Chip
+                    size="small"
+                    color={
+                      healthScore >= 80
+                        ? "success"
+                        : healthScore >= 60
+                          ? "primary"
+                          : healthScore >= 40
+                            ? "warning"
+                            : "error"
+                    }
+                    label={health.rating || "Needs attention"}
+                  />
+                  <Caption>
+                    {scoreChange === null
+                      ? "No previous month score"
+                      : `${scoreChange > 0 ? "+" : ""}${scoreChange} points vs last month`}
+                  </Caption>
+                </Box>
+
+                <Box sx={{ display: "grid", gap: 2 }}>
+                  {healthComponents.length === 0 ? (
+                    <Caption>No score components are available yet.</Caption>
+                  ) : (
+                    healthComponents.map((component) => {
+                      const max = Number(component.max);
+                      const points = Number(component.points);
+                      const validValues =
+                        Number.isFinite(max) &&
+                        max > 0 &&
+                        Number.isFinite(points);
+                      const progress = validValues
+                        ? Math.max(0, Math.min(100, (points / max) * 100))
+                        : 0;
+                      return (
+                        <Box
+                          key={component.key}
+                          sx={{ opacity: component.skipped ? 0.58 : 1 }}
+                        >
+                          <Box
+                            sx={{
+                              display: "flex",
+                              justifyContent: "space-between",
+                              gap: 1,
+                              mb: 0.5,
+                            }}
+                          >
+                            <Typography variant="body2" fontWeight={600}>
+                              {component.label}
+                            </Typography>
+                            {component.skipped ? (
+                              <Typography
+                                variant="caption"
+                                color="text.secondary"
+                              >
+                                Not enough data
+                              </Typography>
+                            ) : (
+                              <Typography
+                                variant="caption"
+                                color="text.secondary"
+                              >
+                                {validValues ? `${points} / ${max} points` : "—"}
+                              </Typography>
+                            )}
+                          </Box>
+                          {component.skipped && (
+                            <Caption block sx={{ mb: 0.5 }}>
+                              {component.reason ||
+                                "This part cannot be calculated yet."}
+                            </Caption>
+                          )}
+                          <LinearProgress
+                            variant="determinate"
+                            value={component.skipped ? 0 : progress}
+                            sx={{
+                              height: 8,
+                              borderRadius: 4,
+                              ...(component.skipped && {
+                                bgcolor: "action.disabledBackground",
+                                "& .MuiLinearProgress-bar": {
+                                  bgcolor: "text.disabled",
+                                },
+                              }),
+                            }}
+                          />
+                        </Box>
+                      );
+                    })
+                  )}
+                  <Caption>Skipped parts are left out and the score is rescaled.</Caption>
+                </Box>
+              </Box>
+            )}
+          </Panel>
+
+          <Panel
+            title="Debt overview"
+            subtitle="Outstanding balances and overdue installments"
+            action={
+              SHOW_LOANS_BUTTON ? (
+                <Btn
+                  variant="outlined"
+                  onClick={() => navigate("/employee/loans")}
+                >
+                  View loans
+                </Btn>
+              ) : null
+            }
+          >
+            <Box sx={grid(160)}>
+              <Box>
+                <Caption block>Total debt left to repay</Caption>
+                <Typography variant="h6" fontWeight={700}>{formatTaka(debtBalance)}</Typography>
+                <Caption>Including interest</Caption>
+              </Box>
+              <Box>
+                <Caption block>Active debts</Caption>
+                <Typography variant="h6" fontWeight={700}>{activeDebtCount}</Typography>
+              </Box>
+              <Box>
+                <Caption block>Overdue installments</Caption>
+                <Typography variant="h6" fontWeight={700} color={overdueCount > 0 ? "error.main" : "text.primary"}>
+                  {overdueCount}
+                </Typography>
+                <Typography variant="body2" color={overdueAmount > 0 ? "error.main" : "text.secondary"}>
+                  {formatTaka(overdueAmount)}
+                </Typography>
+              </Box>
+            </Box>
+            {activeDebtCount === 0 && overdueCount === 0 && (
+              <Caption block sx={{ mt: 2 }}>No active debt or overdue installments are recorded.</Caption>
+            )}
+          </Panel>
+
           {/* Projection (only the in-progress month has one) + insights */}
           <Box sx={{ ...grid(360), alignItems: "start" }}>
             {projection && (
@@ -328,7 +540,10 @@ export default function FinancialHealthView() {
                       variant="outlined"
                       sx={{ borderRadius: "10px" }}
                     >
-                      {i.message}
+                      <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
+                        {i.message}
+                        {i.flag && <Chip size="small" color="warning" variant="outlined" label="Attention" />}
+                      </Box>
                     </Alert>
                   ))}
                 </Box>
@@ -426,6 +641,43 @@ export default function FinancialHealthView() {
                 </BarChart>
               </ResponsiveContainer>
             </Panel>
+
+            <Panel title="Health score trend" subtitle="Score history · last 6 months">
+              {scoreHistoryQuery.isLoading ? (
+                <Box sx={{ py: 4, display: "grid", placeItems: "center" }}>
+                  <CircularProgress size={28} />
+                </Box>
+              ) : scoreHistoryQuery.error ? (
+                <Alert
+                  severity="error"
+                  action={<Button onClick={() => scoreHistoryQuery.refetch()}>Retry</Button>}
+                  sx={{ borderRadius: "10px" }}
+                >
+                  {apiErrorMessage(scoreHistoryQuery.error, "Could not load score history.")}
+                </Alert>
+              ) : !Array.isArray(scoreHistoryQuery.data) || scoreHistoryQuery.data.length === 0 ? (
+                <EmptyState
+                  title="No score history yet"
+                  description="Your monthly scores will appear here as dashboard snapshots are saved."
+                />
+              ) : (
+                <ResponsiveContainer width="100%" height={260}>
+                  <LineChart data={scoreHistoryQuery.data.map((entry) => ({
+                    ...entry,
+                    label: monthLabel(entry.month, true),
+                    score: entry.score !== null && entry.score !== undefined && Number.isFinite(Number(entry.score))
+                      ? Number(entry.score)
+                      : null,
+                  }))}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                    <XAxis dataKey="label" />
+                    <YAxis domain={[0, 100]} />
+                    <ChartTooltip formatter={(value) => [Number.isFinite(Number(value)) ? `${value}/100` : "—", "Score"]} />
+                    <Line type="monotone" dataKey="score" stroke="#7743DB" strokeWidth={2.5} dot connectNulls={false} />
+                  </LineChart>
+                </ResponsiveContainer>
+              )}
+            </Panel>
           </Box>
 
           {/* Organisation wallets: shown for reference, never part of personal figures */}
@@ -462,12 +714,6 @@ export default function FinancialHealthView() {
         </Box>
       )}
 
-      <Snackbar
-        open={loanToast}
-        autoHideDuration={3000}
-        onClose={() => setLoanToast(false)}
-        message="Loan management planning is coming soon."
-      />
     </Stagger>
   );
 }

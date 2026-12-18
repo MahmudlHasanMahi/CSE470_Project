@@ -15,6 +15,12 @@ export class FinancialHealthController {
     return this.financialHealthService.getDashboard(req.user.id, month);
   }
 
+  @Get('score-history')
+  @Bind(Req(), Query('months'))
+  scoreHistory(req, months) {
+    return this.financialHealthService.getScoreHistory(req.user.id, months);
+  }
+
   @Get('monthly-summary')
   @Bind(Req(), Query('month'))
   monthlySummary(req, month) {
