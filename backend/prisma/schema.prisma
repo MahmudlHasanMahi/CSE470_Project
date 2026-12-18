@@ -30,10 +30,13 @@ model User {
 
   createdTxns Txn[] @relation("TxnCreatedBy")
 
-  financialScenarios FinancialScenario[]
-  ledgerEntries     LedgerEntry[]
-  importBatches     ImportBatch[]
-  recurringPayments RecurringPayment[]
+  categories               Category[]
+  budgets                  Budget[]
+  financialHealthSnapshots FinancialHealthSnapshot[]
+  financialScenarios       FinancialScenario[]
+  ledgerEntries            LedgerEntry[]
+  importBatches            ImportBatch[]
+  recurringPayments        RecurringPayment[]
 
   @@map("users")
 }
@@ -176,6 +179,7 @@ model Txn {
   categoryId          String?  @map("category_id")  // plain string until a category table exists
   amount              Decimal  @db.Decimal(14, 2)
   status              String   @default("pending")
+  paymentMethod       String   @default("WALLET") @map("payment_method")
   sourceWalletId      String?  @map("source_wallet_id")
   destinationWalletId String?  @map("destination_wallet_id")
   externalAccountId   String?  @map("external_account_id")
@@ -196,6 +200,52 @@ model Txn {
   @@index([externalAccountId])
   @@index([type])
   @@map("txn")
+}
+
+model Category {
+  id        String   @id @default(uuid())
+  name      String
+  type      String   @default("expense")
+  color     String?
+  userId    String?  @map("user_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user        User?        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  budgetItems BudgetItem[]
+
+  @@unique([userId, name, type])
+  @@index([userId])
+  @@map("category")
+}
+
+model Budget {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  month     String
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user  User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items BudgetItem[]
+
+  @@unique([userId, month])
+  @@map("budget")
+}
+
+model BudgetItem {
+  id               String   @id @default(uuid())
+  budgetId         String   @map("budget_id")
+  categoryId       String   @map("category_id")
+  limitAmount      Decimal  @map("limit_amount") @db.Decimal(14, 2)
+  warningThreshold Int      @default(80) @map("warning_threshold")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  budget   Budget   @relation(fields: [budgetId], references: [id], onDelete: Cascade)
+  category Category @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+
+  @@unique([budgetId, categoryId])
+  @@map("budget_item")
 }
 
 model FinancialScenario {
@@ -226,6 +276,26 @@ model FinancialScenarioItem {
 
   @@index([scenarioId])
   @@map("financial_scenario_item")
+}
+
+model FinancialHealthSnapshot {
+  id                 String   @id @default(uuid())
+  userId             String   @map("user_id")
+  month              String
+  score              Int
+  components         Json
+  income             Decimal  @db.Decimal(14, 2)
+  expenses           Decimal  @db.Decimal(14, 2)
+  debtPayments       Decimal  @map("debt_payments") @db.Decimal(14, 2)
+  savingsRate        Decimal? @map("savings_rate") @db.Decimal(6, 1)
+  totalDebtRemaining Decimal  @default(0) @map("total_debt_remaining") @db.Decimal(14, 2)
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, month])
+  @@map("financial_health_snapshot")
 }
 
 
