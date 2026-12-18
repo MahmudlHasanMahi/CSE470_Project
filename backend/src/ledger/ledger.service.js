@@ -9,6 +9,14 @@ import { PrismaService } from '../prisma/prisma.service';
 const METHODS = ['CASH', 'CARD', 'BANK TRANSFER', 'MOBILE BANKING', 'WALLET'];
 const STATUSES = ['PENDING', 'COMPLETED', 'FAILED', 'REVERSED'];
 
+// Maps a wallet transaction status to a ledger status
+const txnLedgerStatus = (status) => {
+  const value = String(status || '').toLowerCase();
+  if (value === 'posted') return 'COMPLETED';
+  if (['failed', 'rejected', 'declined', 'cancelled'].includes(value)) return 'FAILED';
+  if (value === 'reversed') return 'REVERSED';
+  return 'PENDING';
+};
 @Injectable()
 @Dependencies(PrismaService)
 export class LedgerService {
@@ -24,7 +32,8 @@ export class LedgerService {
   validate(raw) {
     const amount = Number(raw.amount);
     const direction = String(raw.direction || '').toUpperCase();
-    const paymentMethod = String(raw.paymentMethod || '').toUpperCase();
+    // const paymentMethod = String(raw.paymentMethod || '').toUpperCase();
+    const paymentMethod = String(raw.paymentMethod || '').toUpperCase().replace(/_/g, ' ');
     const status = String(raw.status || 'COMPLETED').toUpperCase();
     const occurredAt = new Date(raw.occurredAt);
 
@@ -58,6 +67,7 @@ export class LedgerService {
 
   // Manual record of a single transaction
   async create(userId, dto) {
+    await this.assertCanRecord(userId);
     const { data, error } = this.validate(dto);
     if (error) throw new BadRequestException(error);
     try {
@@ -71,13 +81,56 @@ export class LedgerService {
     }
   }
 
+  async assertCanRecord(userId) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { role: { select: { name: true } } },
+    });
+    const roleName = String(user?.role?.name || '')
+      .toLowerCase()
+      .replace(/[\s-]+/g, '_');
+    const allowedRoles = new Set([
+      'manager',
+      'dept_admin',
+      'department_admin',
+      'department_manager',
+      'departmental_admin',
+      'departmental_manager',
+      'admin',
+      'org_admin',
+      'organization_admin',
+    ]);
+    if (!allowedRoles.has(roleName)) {
+      throw new ForbiddenException(
+        'Only managers and admins can manually record ledger transactions',
+      );
+    }
+  }
+
   // Paginated ledger + running totals
   async list(userId, query) {
+    await this.syncFromTransactions({
+      OR: [{ createdBy: userId }, { destinationWallet: { is: { userId } } }],
+    });
     return this.listByWhere({ userId }, query);
   }
 
   async listTeam(userId, query) {
     const scope = await this.resolveTeamScope(userId);
+    await this.syncFromTransactions(
+      scope.departmentId
+        ? {
+            OR: [
+              { creator: { is: { departmentId: scope.departmentId } } },
+              {
+                destinationWallet: {
+                  is: { user: { is: { departmentId: scope.departmentId } } },
+                },
+              },
+            ],
+          }
+        : {},
+    );
     return this.listByWhere(
       scope.where,
       query,
@@ -87,6 +140,78 @@ export class LedgerService {
       },
       true,
     );
+  }
+
+  // The ledger rows (one per affected user) that a wallet transaction produces
+  entriesForTxn(txn) {
+    const status = txnLedgerStatus(txn.status);
+    const entries = [];
+    if (txn.sourceWalletId || ['expense', 'payout'].includes(txn.type)) {
+      entries.push({ userId: txn.createdBy, direction: 'OUT', status, reference: txn.reference });
+    }
+    const receiverId =
+      txn.destinationWallet?.userId ||
+      (['deposit', 'payin'].includes(txn.type) ? txn.createdBy : null);
+    if (receiverId) {
+      const sameUser = entries.some((entry) => entry.userId === receiverId);
+      entries.push({
+        userId: receiverId,
+        direction: 'IN',
+        status,
+        reference: sameUser ? `${txn.reference}-IN` : txn.reference,
+      });
+    }
+    return entries;
+  }
+
+  // Copies wallet transactions into the ledger. Safe to run repeatedly.
+  // Recurring payments are skipped because they write their own ledger rows.
+  async syncFromTransactions(txnWhere) {
+    try {
+      const txns = await this.prisma.txn.findMany({
+        where: { recurringPaymentId: null, ...txnWhere },
+        include: { destinationWallet: { select: { userId: true } } },
+      });
+      if (!txns.length) return;
+
+      const references = txns.flatMap((txn) => [txn.reference, `${txn.reference}-IN`]);
+      const existing = await this.prisma.ledgerEntry.findMany({
+        where: { reference: { in: references } },
+        select: { userId: true, reference: true, status: true },
+      });
+      const known = new Map(existing.map((e) => [`${e.userId}:${e.reference}`, e.status]));
+
+      for (const txn of txns) {
+        for (const entry of this.entriesForTxn(txn)) {
+          if (known.get(`${entry.userId}:${entry.reference}`) === entry.status) continue;
+          try {
+            await this.prisma.ledgerEntry.upsert({
+              where: {
+                userId_reference: { userId: entry.userId, reference: entry.reference },
+              },
+              update: { status: entry.status },
+              create: {
+                userId: entry.userId,
+                reference: entry.reference,
+                direction: entry.direction,
+                amount: txn.amount,
+                paymentMethod: String(txn.paymentMethod || 'WALLET')
+                  .toUpperCase()
+                  .replace(/_/g, ' '),
+                status: entry.status,
+                description: txn.description || `${txn.type} transaction`,
+                source: 'TRANSACTION',
+                occurredAt: txn.occurredAt,
+              },
+            });
+          } catch (e) {
+            if (e.code !== 'P2002') throw e; // another request just created it
+          }
+        }
+      }
+    } catch (e) {
+      console.error('ledger sync from transactions failed', e);
+    }
   }
 
   async resolveTeamScope(userId) {
@@ -228,6 +353,7 @@ export class LedgerService {
 
   // Expected header: reference,date,description,direction,amount,paymentMethod,status
   async importCsv(userId, { csv, fileName }) {
+    await this.assertCanRecord(userId);
     if (!csv || typeof csv !== 'string')
       throw new BadRequestException('csv text is required');
     const rows = this.parseCsv(csv);

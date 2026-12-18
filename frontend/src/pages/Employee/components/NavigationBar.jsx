@@ -34,6 +34,7 @@ import { Caption, lineColor } from "./SharedUI.jsx";
 import { motion } from "framer-motion";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useLogout } from "../../../api/auth.api.js";
+import { useUnreadPaymentCount } from "../../../api/payment-notifications.api.js";
 const userAvatar = {
   width: 36,
   height: 36,
@@ -80,6 +81,12 @@ const EMPLOYEE_NAV_GROUPS = [
         label: "Notifications",
         Icon: NotificationsRounded,
         badgeKey: "notifications",
+      },
+      {
+        id: "due-alerts",
+        label: "Payment Alerts",
+        Icon: AutorenewRounded,
+        badgeKey: "paymentAlerts",
       },
     ],
   },
@@ -141,6 +148,12 @@ const MANAGER_NAV_GROUPS = [
         Icon: NotificationsRounded,
         badgeKey: "notifications",
       },
+      {
+        id: "due-alerts",
+        label: "Payment Alerts",
+        Icon: AutorenewRounded,
+        badgeKey: "paymentAlerts",
+      },
     ],
   },
   {
@@ -169,6 +182,7 @@ const NavigationBar = ({
   const navigate = useNavigate();
   const location = useLocation();
   const logout = useLogout();
+  const { data: paymentAlertCount = 0 } = useUnreadPaymentCount();
 
   const currentTab = location.pathname.split("/")[2] || "dashboard";
   const basePath = location.pathname.split("/")[1] || "employee";
@@ -269,7 +283,9 @@ const NavigationBar = ({
               <List disablePadding sx={{ display: "grid", gap: 0.4 }}>
                 {items.map(({ id, label, Icon, badgeKey }) => {
                   const active = currentTab === id;
-                  const count = badges[badgeKey] || 0;
+                  const count = badgeKey === "paymentAlerts"
+                    ? paymentAlertCount
+                    : badges[badgeKey] || 0;
                   const icon = <Icon fontSize="small" />;
                   const button = (
                     <ListItemButton

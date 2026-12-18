@@ -9,11 +9,13 @@ import { WalletsView } from "./views/WalletsView.jsx";
 import { TransactionsView } from "./views/TransactionsView.jsx";
 import { ApprovalsView } from "./views/ApprovalsView.jsx";
 import {
-  BudgetsView,
   SavingsView,
 } from "./views/BudgetsRecurringSavings.jsx";
 import LedgerPage from "../Employee/views/LedgerPage.jsx";
+import { MonthlyBudgetsView } from "../Employee/views/MonthlyBudgetsView.jsx";
 import RecurringPage from "../Employee/views/RecurringPage.jsx";
+import DueAlertsPage from "../Employee/views/DueAlertsPage.jsx";
+import DueAlertsCard from "../Employee/components/DueAlertsCard.jsx";
 import TeamLedgerPage from "./TeamLedgerPage.jsx";
 import {
   AuditLogsView,
@@ -73,7 +75,7 @@ export default function ManagerPage() {
   });
 
   const [wallets, walletList] = useList(INITIAL_WALLETS);
-  const [budgets, budgetList] = useList(INITIAL_BUDGETS);
+  const [budgets] = useList(INITIAL_BUDGETS);
   const [approvals, approvalList] = useList(INITIAL_APPROVALS);
   const [transactions, txList] = useList(INITIAL_TRANSACTIONS);
   const [recurring] = useList(INITIAL_RECURRING);
@@ -284,20 +286,6 @@ export default function ManagerPage() {
   };
 
   /* ───── Budgets, recurring, savings ───── */
-  const saveBudget = (budget) => {
-    budgetList.upsert(budget);
-    audit(
-      "BUDGET_CONFIGURED",
-      `${budget.department} · ${budget.category}`,
-      null,
-      {
-        allocated: budget.allocated,
-        hardStop: budget.hardStop,
-      },
-    );
-    notify(`Budget policy saved for ${budget.category}.`);
-  };
-
   const allocateSavings = (id, amount) => {
     savingsList.patch(id, (g) => ({ allocated: g.allocated + amount }));
     notify(`Allocated ${money(amount)} to savings goal.`);
@@ -344,24 +332,27 @@ export default function ManagerPage() {
   /* ───── Views ───── */
   const views = {
     overview: (
-      <OverviewView
-        {...{
-          roleKey,
-          wallets,
-          budgets,
-          approvals,
-          transactions,
-          recurring,
-          departments,
-        }}
-        onDecideApproval={decideApproval}
-        onNavigate={selectTab}
-        onOpenNewTransfer={() => selectTab("transactions")}
-        onOpenLedger={() => selectTab("ledger")}
-        onExportReport={() =>
-          notify("Exported November financial statement (CSV & PDF).")
-        }
-      />
+      <>
+        <DueAlertsCard />
+        <OverviewView
+          {...{
+            roleKey,
+            wallets,
+            budgets,
+            approvals,
+            transactions,
+            recurring,
+            departments,
+          }}
+          onDecideApproval={decideApproval}
+          onNavigate={selectTab}
+          onOpenNewTransfer={() => selectTab("transactions")}
+          onOpenLedger={() => selectTab("ledger")}
+          onExportReport={() =>
+            notify("Exported November financial statement (CSV & PDF).")
+          }
+        />
+      </>
     ),
     wallets: (
       <WalletsView
@@ -384,12 +375,11 @@ export default function ManagerPage() {
         onDecideApproval={decideApproval}
       />
     ),
-    budgets: (
-      <BudgetsView {...{ roleKey, budgets }} onSaveBudget={saveBudget} />
-    ),
+    budgets: <MonthlyBudgetsView />,
     ledger: <LedgerPage />,
     "team-ledger": <TeamLedgerPage />,
     recurring: <RecurringPage />,
+    "due-alerts": <DueAlertsPage />,
     savings: (
       <SavingsView
         {...{ roleKey, savings }}

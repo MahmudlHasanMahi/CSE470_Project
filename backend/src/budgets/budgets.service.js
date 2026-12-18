@@ -57,12 +57,21 @@ export class BudgetsService {
     const txns = await this.prisma.txn.findMany({
       where: {
         status: 'posted',
-        destinationWalletId: null,
         occurredAt: { gte: start, lt: end },
-        OR: [
-          { sourceWalletId: { not: null }, createdBy: userId },
-          { sourceWalletId: { not: null }, sourceWallet: myWallet },
-          { paymentMethod: 'CASH', createdBy: userId },
+        AND: [
+          {
+            OR: [
+              { destinationWalletId: null },
+              { recurringPaymentId: { not: null } },
+            ],
+          },
+          {
+            OR: [
+              { sourceWalletId: { not: null }, createdBy: userId },
+              { sourceWalletId: { not: null }, sourceWallet: myWallet },
+              { paymentMethod: 'CASH', createdBy: userId },
+            ],
+          },
         ],
       },
       include: {
