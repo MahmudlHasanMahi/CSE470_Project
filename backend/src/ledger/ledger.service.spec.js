@@ -3,12 +3,13 @@ jest.mock('@nestjs/common', () => ({
   Dependencies: () => (target) => target,
   ForbiddenException: class ForbiddenException extends Error {},
   Injectable: () => (target) => target,
+  NotFoundException: class NotFoundException extends Error {},
 }));
 jest.mock('../prisma/prisma.service', () => ({
   PrismaService: class PrismaService {},
 }));
 
-import { ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { LedgerService } from './ledger.service';
 
 const makePrisma = ({
@@ -163,5 +164,79 @@ describe('LedgerService.listTeam', () => {
       ForbiddenException,
     );
     expect(prisma.ledgerEntry.findMany).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('LedgerService.sendPayment', () => {
+  const build = ({ debited = 1 } = {}) => {
+    const tx = {
+      wallet: {
+        updateMany: jest.fn().mockResolvedValue({ count: debited }),
+        update: jest.fn().mockResolvedValue({}),
+      },
+      txn: { create: jest.fn().mockResolvedValue({}) },
+      ledgerEntry: { create: jest.fn().mockResolvedValue({}) },
+    };
+    const prisma = {
+      user: {
+        findUnique: jest.fn().mockResolvedValue({
+          name: 'Manager One',
+          departmentId: 'dept-1',
+          role: { name: 'manager' },
+          managedDepartment: { id: 'dept-1' },
+        }),
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'emp-1',
+          name: 'Employee One',
+          wallet: { id: 'emp-wallet', status: 'active' },
+        }),
+      },
+      department: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'dept-1',
+          managerId: 'manager-1',
+          wallet: { id: 'dept-wallet', status: 'active' },
+        }),
+      },
+      category: { findFirst: jest.fn().mockResolvedValue({ id: 'payroll' }) },
+      $transaction: jest.fn((callback) => callback(tx)),
+    };
+    return { prisma, tx };
+  };
+  const dto = { kind: 'SALARY', amount: 1200, recipientUserId: 'emp-1', categoryId: 'payroll' };
+
+  it('moves money from the department wallet to the employee and records both ledger sides', async () => {
+    const { prisma, tx } = build();
+
+    const result = await new LedgerService(prisma).sendPayment('manager-1', dto);
+
+    expect(tx.wallet.updateMany).toHaveBeenCalledWith({
+      where: { id: 'dept-wallet', status: 'active', balance: { gte: 1200 } },
+      data: { balance: { decrement: 1200 } },
+    });
+    expect(tx.wallet.update).toHaveBeenCalledWith({
+      where: { id: 'emp-wallet' },
+      data: { balance: { increment: 1200 } },
+    });
+    expect(tx.ledgerEntry.create).toHaveBeenCalledTimes(2);
+    expect(result.recipient).toBe('Employee One');
+  });
+
+  it('rejects the payment when the department wallet is short', async () => {
+    const { prisma, tx } = build({ debited: 0 });
+
+    await expect(new LedgerService(prisma).sendPayment('manager-1', dto)).rejects.toThrow(
+      BadRequestException,
+    );
+    expect(tx.txn.create).not.toHaveBeenCalled();
+  });
+
+  it('requires an employee for salary payments', async () => {
+    const { prisma } = build();
+
+    await expect(
+      new LedgerService(prisma).sendPayment('manager-1', { ...dto, recipientUserId: '' }),
+    ).rejects.toThrow(BadRequestException);
   });
 });

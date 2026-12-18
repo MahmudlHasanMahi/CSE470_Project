@@ -11,12 +11,18 @@ import { ApprovalsView } from "./views/ApprovalsView.jsx";
 import {
   SavingsView,
 } from "./views/BudgetsRecurringSavings.jsx";
+
+// ZR
 import LedgerPage from "../Employee/views/LedgerPage.jsx";
 import { MonthlyBudgetsView } from "../Employee/views/MonthlyBudgetsView.jsx";
 import RecurringPage from "../Employee/views/RecurringPage.jsx";
 import DueAlertsPage from "../Employee/views/DueAlertsPage.jsx";
-import DueAlertsCard from "../Employee/components/DueAlertsCard.jsx";
 import TeamLedgerPage from "./TeamLedgerPage.jsx";
+
+import SupportPage from "../Employee/views/SupportPage.jsx";
+
+import useRoleRedirect from "../Employee/components/useRoleRedirect.js";
+
 import {
   AuditLogsView,
   DepartmentsView,
@@ -64,6 +70,7 @@ const postedTx = ({ gateway, ...tx }) => ({
 export default function ManagerPage() {
   const location = useLocation();
   const navigate = useNavigate();
+  useRoleRedirect("manager");
   const [roleKey, setRoleKey] = useState("dept_admin");
   const routeTab = location.pathname.split("/")[2] || "dashboard";
   const activeTab = routeTab === "dashboard" ? "overview" : routeTab;
@@ -332,27 +339,24 @@ export default function ManagerPage() {
   /* ───── Views ───── */
   const views = {
     overview: (
-      <>
-        <DueAlertsCard />
-        <OverviewView
-          {...{
-            roleKey,
-            wallets,
-            budgets,
-            approvals,
-            transactions,
-            recurring,
-            departments,
-          }}
-          onDecideApproval={decideApproval}
-          onNavigate={selectTab}
-          onOpenNewTransfer={() => selectTab("transactions")}
-          onOpenLedger={() => selectTab("ledger")}
-          onExportReport={() =>
-            notify("Exported November financial statement (CSV & PDF).")
-          }
-        />
-      </>
+      <OverviewView
+        {...{
+          roleKey,
+          wallets,
+          budgets,
+          approvals,
+          transactions,
+          recurring,
+          departments,
+        }}
+        onDecideApproval={decideApproval}
+        onNavigate={selectTab}
+        onOpenNewTransfer={() => selectTab("transactions")}
+        onOpenLedger={() => selectTab("ledger")}
+        onExportReport={() =>
+          notify("Exported November financial statement (CSV & PDF).")
+        }
+      />
     ),
     wallets: (
       <WalletsView
@@ -380,6 +384,7 @@ export default function ManagerPage() {
     "team-ledger": <TeamLedgerPage />,
     recurring: <RecurringPage />,
     "due-alerts": <DueAlertsPage />,
+    support: <SupportPage />,
     savings: (
       <SavingsView
         {...{ roleKey, savings }}

@@ -39,6 +39,13 @@ const isDueOnScheduleDay = (date, now, today) => {
   );
 };
 
+// One readable description used by both the transaction and the ledger rows of a payment
+const paymentDescription = (rp) => {
+  if (rp.kind === 'SALARY') return `Salary payment to ${rp.recipient}`;
+  if (rp.kind === 'DEPARTMENTAL') return `Recurring payment to ${rp.recipient}`;
+  return `Recurring payment: ${rp.name}`;
+};
+
 @Injectable()
 @Dependencies(PrismaService, LedgerService)
 export class RecurringPaymentsService {
@@ -81,11 +88,15 @@ export class RecurringPaymentsService {
     const paymentMethod = String(dto.paymentMethod || '').toUpperCase().replace(/_/g, ' ');
     const startDate = new Date(dto.startDate);
     const endDate = dto.endDate ? new Date(dto.endDate) : null;
+    const serviceStartDate = new Date(scheduleDay(new Date()));
 
     if (!Number.isFinite(amount) || amount <= 0) throw new BadRequestException('amount must be a positive number');
     if (!FREQUENCIES.includes(frequency)) throw new BadRequestException(`frequency must be one of ${FREQUENCIES.join(', ')}`);
     if (!METHODS.includes(paymentMethod)) throw new BadRequestException(`paymentMethod must be one of ${METHODS.join(', ')}`);
     if (isNaN(startDate.getTime())) throw new BadRequestException('startDate is invalid');
+    if (utcDay(startDate) < scheduleDay(new Date())) {
+      throw new BadRequestException('Start date cannot be in the past');
+    }
     if (endDate && (isNaN(endDate.getTime()) || endDate < startDate)) {
       throw new BadRequestException('endDate must be on or after startDate');
     }
@@ -163,6 +174,7 @@ export class RecurringPaymentsService {
       }
 
       if (kind === 'SALARY') {
+        if (!dto.recipientUserId) throw new BadRequestException('Choose an employee');
         const employee = await this.prisma.user.findFirst({
           where: {
             id: dto.recipientUserId,
@@ -219,7 +231,7 @@ export class RecurringPaymentsService {
           amount,
           frequency,
           paymentMethod,
-          startDate,
+          startDate: serviceStartDate,
           nextDueDate: startDate,
           endDate,
           autoPay: dto.autoPay !== false,
@@ -472,7 +484,7 @@ export class RecurringPaymentsService {
                   paymentMethod: rp.paymentMethod.replace(/ /g, '_'),
                   sourceWalletId: department.wallet.id,
                   destinationWalletId: employeeWallet?.id || null,
-                  description: `${rp.name} to ${rp.recipient}`,
+                  description: paymentDescription(rp),
                   createdBy: rp.userId,
                   recurringPaymentId: rp.id,
                   occurredAt: dueAt,
@@ -505,7 +517,7 @@ export class RecurringPaymentsService {
                   status: 'posted',
                   paymentMethod: rp.paymentMethod.replace(/ /g, '_'),
                   sourceWalletId: personalWallet.id,
-                  description: `${rp.name} to ${rp.recipient}`,
+                  description: paymentDescription(rp),
                   createdBy: rp.userId,
                   recurringPaymentId: rp.id,
                   occurredAt: dueAt,
@@ -524,10 +536,7 @@ export class RecurringPaymentsService {
               amount: rp.amount,
               paymentMethod: rp.paymentMethod,
               status: 'COMPLETED',
-              description:
-                rp.kind === 'SALARY'
-                  ? `Salary payment to ${rp.recipient}`
-                  : `Recurring: ${rp.name} to ${rp.recipient}`,
+              description: paymentDescription(rp),
               source: 'RECURRING',
               occurredAt: dueAt,
               recurringPaymentId: rp.id,

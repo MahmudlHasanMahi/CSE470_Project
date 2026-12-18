@@ -56,17 +56,19 @@ describe('RecurringPaymentsService.create', () => {
           name: 'Amazon Prime',
           recipient: 'Amazon Prime',
           kind: 'PERSONAL',
+          startDate: expect.any(Date),
         }),
       }),
     );
   });
 
   it('immediately processes an auto-pay schedule that starts today', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-12-17T21:00:00.000Z'));
     const now = new Date();
     const created = {
       id: 'netflix',
       autoPay: true,
-      nextDueDate: now,
+      nextDueDate: new Date('2026-12-18T00:00:00.000Z'),
     };
     const findUnique = jest.fn().mockResolvedValue({
       ...created,
@@ -99,9 +101,7 @@ describe('RecurringPaymentsService.create', () => {
       amount: 150,
       frequency: 'MONTHLY',
       paymentMethod: 'CARD',
-      startDate: new Date(now.getTime() - 24 * 60 * 60 * 1000)
-        .toISOString()
-        .slice(0, 10),
+      startDate: '2026-12-18',
     });
 
     expect(processDue).toHaveBeenCalledWith('employee-1', 'netflix', tx);
@@ -367,6 +367,7 @@ describe('RecurringPaymentsService.processDue', () => {
           type: 'expense',
           sourceWalletId: 'personal-wallet',
           recurringPaymentId: 'amazon-prime',
+          description: 'Recurring payment: Amazon Prime',
         }),
       }),
     );
@@ -376,6 +377,7 @@ describe('RecurringPaymentsService.processDue', () => {
           userId: 'employee-1',
           direction: 'OUT',
           source: 'RECURRING',
+          description: 'Recurring payment: Amazon Prime',
         }),
       }),
     );

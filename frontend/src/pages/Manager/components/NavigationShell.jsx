@@ -31,6 +31,9 @@ import { Caption, lineColor } from "./SharedUI.jsx";
 import { ROLES, money } from "../mockData.js";
 import { useUnreadPaymentCount } from "../../../api/payment-notifications.api.js";
 
+import SupportAgentRounded from "@mui/icons-material/SupportAgentRounded";
+import { useSupportUnread } from "../../../api/support.api.js";
+
 export const NAV_GROUPS = [
   { group: "Overview", items: [{ id: "overview", label: "Dashboard", Icon: GridViewRounded }] },
   {
@@ -60,6 +63,7 @@ export const NAV_GROUPS = [
       { id: "audit", label: "Audit Logs", Icon: HistoryRounded },
       { id: "notifications", label: "Notifications", Icon: NotificationsRounded, badgeKey: "notifications" },
       { id: "due-alerts", label: "Payment Alerts", Icon: AutorenewRounded, badgeKey: "paymentAlerts" },
+      { id: "support", label: "Support", Icon: SupportAgentRounded, badgeKey: "support" },
     ],
   },
   {
@@ -380,6 +384,8 @@ export function NavigationShell({
   const [roleAnchor, setRoleAnchor] = useState(null);
   const { data: paymentAlertCount = 0 } = useUnreadPaymentCount();
 
+  const { data: supportUnread } = useSupportUnread();
+
   const role = ROLES[roleKey] || ROLES.dept_admin;
   const activeLabel = NAV_ITEMS.find((i) => i.id === activeTab)?.label || "Dashboard";
   const unreadCount = notifications.filter((n) => n.unread).length;
@@ -400,13 +406,19 @@ export function NavigationShell({
     setMobileOpen(false);
     onSelectTab(id);
   };
+  // const sidebarProps = {
+  //   activeTab,
+  //   onSelectTab: handleNav,
+  //   role,
+  //   badges: { ...badges, paymentAlerts: paymentAlertCount },
+  // };
   const sidebarProps = {
     activeTab,
     onSelectTab: handleNav,
     role,
-    badges: { ...badges, paymentAlerts: paymentAlertCount },
+    badges: { ...badges, paymentAlerts: paymentAlertCount, support: supportUnread?.count ?? 0 },
   };
-
+  
   return (
     <Box sx={{ display: "flex", minHeight: "100vh", bgcolor: "background.default" }}>
       {/* Desktop sidebar */}

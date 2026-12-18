@@ -52,7 +52,7 @@ export class UsersService {
     if (!actor) throw new UnauthorizedException();
 
     const roleName = String(actor.role?.name || '').toLowerCase();
-    const isOrgAdmin = ['org_admin', 'organization_admin'].includes(roleName);
+    const isOrgAdmin = ['admin', 'org_admin', 'organization_admin'].includes(roleName);
     const isManager = [
       'manager',
       'dept_admin',

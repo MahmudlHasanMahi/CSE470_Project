@@ -83,6 +83,9 @@ const daysFromToday = (value) => {
   const todayDay = scheduleDay(new Date());
   return Math.round((dueDay - todayDay) / DAY);
 };
+
+const todayInput = () => new Date(scheduleDay(new Date())).toISOString().slice(0, 10);
+
 const remainingLabel = (days) => {
   if (days === 0) return "Due today";
   if (days > 0) return `Due in ${days} day${days === 1 ? "" : "s"}`;
@@ -95,6 +98,27 @@ const durationRemainingLabel = (endDate) => {
   if (days === 0) return "Ends today";
   return `${days} day${days === 1 ? "" : "s"} left`;
 };
+
+//Bhor 6 ta
+const pluralDays = (n) => `${n} day${n === 1 ? "" : "s"}`;
+
+// Where a schedule is in its life, used by the table and the sorting
+const lifecycle = (item) => {
+  const live = item.status === "ACTIVE" || item.status === "PAUSED";
+  const startIn = daysFromToday(item.startDate);
+  const dueIn = daysFromToday(item.nextDueDate);
+  const endIn = item.endDate ? daysFromToday(item.endDate) : null;
+  return {
+    live,
+    startIn,
+    dueIn,
+    endIn,
+    notStarted: item.status === "ACTIVE" && startIn > 0,
+    // A payment is only "next" if it falls on or before the service end date
+    hasNextPayment: live && (endIn === null || dueIn <= endIn),
+  };
+};
+
 const addMonthsToDateInput = (value, months) => {
   if (!value) return "";
   const date = new Date(`${value}T00:00:00.000Z`);
@@ -178,21 +202,31 @@ export default function RecurringPage() {
     const filtered = recurring.filter(
       (item) => scheduleFilter === "ALL" || item.status === scheduleFilter,
     );
+    // return filtered.sort((a, b) => {
+    //   if (scheduleSort === "START_DATE") {
+    //     return new Date(a.startDate) - new Date(b.startDate);
+    //   }
+    //   const statusPriority = { ACTIVE: 0, PAUSED: 1, COMPLETED: 2, CANCELLED: 3 };
+    //   if (scheduleSort === "DUE_DATE") {
+    //     return (
+    //       statusPriority[a.status] - statusPriority[b.status] ||
+    //       new Date(a.nextDueDate) - new Date(b.nextDueDate)
+    //     );
+    //   }
+    //   return (
+    //     statusPriority[a.status] - statusPriority[b.status] ||
+    //     new Date(a.nextDueDate) - new Date(b.nextDueDate)
+    //   );
+    // });
+    const rank = { ACTIVE: 0, PAUSED: 1, COMPLETED: 2, CANCELLED: 3 };
+    const nextTime = (item) =>
+      lifecycle(item).hasNextPayment
+        ? new Date(item.nextDueDate).getTime()
+        : Number.MAX_SAFE_INTEGER;
     return filtered.sort((a, b) => {
-      if (scheduleSort === "START_DATE") {
-        return new Date(a.startDate) - new Date(b.startDate);
-      }
-      const statusPriority = { ACTIVE: 0, PAUSED: 1, COMPLETED: 2, CANCELLED: 3 };
-      if (scheduleSort === "DUE_DATE") {
-        return (
-          statusPriority[a.status] - statusPriority[b.status] ||
-          new Date(a.nextDueDate) - new Date(b.nextDueDate)
-        );
-      }
-      return (
-        statusPriority[a.status] - statusPriority[b.status] ||
-        new Date(a.nextDueDate) - new Date(b.nextDueDate)
-      );
+      if (scheduleSort === "START_DATE") return new Date(a.startDate) - new Date(b.startDate);
+      if (scheduleSort === "DUE_DATE") return nextTime(a) - nextTime(b);
+      return rank[a.status] - rank[b.status] || nextTime(a) - nextTime(b);
     });
   }, [recurring, scheduleFilter, scheduleSort]);
   useEffect(() => {
@@ -206,10 +240,10 @@ export default function RecurringPage() {
     ...(isDepartmentMode ? ["Recipient"] : []),
     "Amount",
     "Frequency",
-    "Service start",
-    "Next payment due",
-    "Time until end",
-    "Service end date",
+    "Starts",
+    "Next payment",
+    "Time left",
+    "Service ends",
     "Reminder",
     "Status",
     "Actions",
@@ -727,6 +761,7 @@ export default function RecurringPage() {
             label="Service start (first charge)"
             type="date"
             slotProps={{ inputLabel: { shrink: true } }}
+            inputProps={{ min: todayInput() }}
             value={form.startDate}
             onChange={set("startDate")}
           />
@@ -862,7 +897,7 @@ export default function RecurringPage() {
             >
               <MenuItem value="STATUS">Active first</MenuItem>
               <MenuItem value="START_DATE">Start date</MenuItem>
-              <MenuItem value="DUE_DATE">Closest due date</MenuItem>
+              <MenuItem value="DUE_DATE">Closest payment</MenuItem>
             </TextField>
           </Stack>
         </Box>
@@ -906,7 +941,9 @@ export default function RecurringPage() {
                   </TableCell>
                 </TableRow>
               )}
-              {visibleSchedules.map((item) => (
+              {visibleSchedules.map((item) => 
+                 { const life = lifecycle(item);
+                 return (
                 <TableRow
                   key={item.id}
                   id={`recurring-schedule-${item.id}`}
@@ -942,7 +979,7 @@ export default function RecurringPage() {
                       <Chip size="small" color="warning" variant="outlined" label="Manual pay" sx={{ ml: 0.5 }} />
                     )}
                   </TableCell>
-                  <TableCell>{dateLabel(item.startDate)}</TableCell>
+                  {/* <TableCell>{dateLabel(item.startDate)}</TableCell>
                   <TableCell>
                     <Typography variant="body2" fontWeight={600}>{dateLabel(item.nextDueDate)}</Typography>
                     <Typography variant="caption" color={daysFromToday(item.nextDueDate) < 0 ? "error.main" : "text.secondary"}>
@@ -951,13 +988,82 @@ export default function RecurringPage() {
                   </TableCell>
                   <TableCell>{durationRemainingLabel(item.endDate)}</TableCell>
                   <TableCell>{item.endDate ? dateLabel(item.endDate) : "No end date"}</TableCell>
-                  {/* <TableCell>{item.reminderDaysBefore} days before service end</TableCell> */}
+                  
                   <TableCell>{item.reminderDaysBefore} days before</TableCell>
                   <TableCell>
                     <Chip
                       size="small"
                       color={statusColor[item.status] || "default"}
                       label={item.status}
+                    />
+                  </TableCell> */}
+                  <TableCell>
+                    {dateLabel(item.startDate)}
+                    {life.notStarted && (
+                      <Typography variant="caption" color="info.main" fontWeight={700} display="block">
+                        Starts in {pluralDays(life.startIn)}
+                      </Typography>
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    {life.hasNextPayment ? (
+                      <Chip
+                        size="small"
+                        label={`${dateLabel(item.nextDueDate)} · ${remainingLabel(life.dueIn)}`}
+                        color={
+                          life.dueIn < 0
+                            ? "error"
+                            : life.dueIn <= item.reminderDaysBefore
+                              ? "warning"
+                              : "info"
+                        }
+                        variant={life.dueIn <= item.reminderDaysBefore ? "filled" : "outlined"}
+                        sx={{ fontWeight: 700 }}
+                      />
+                    ) : life.live ? (
+                      <>
+                        <Typography variant="body2" color="text.secondary">No further payments</Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          Service ends {dateLabel(item.endDate)}
+                        </Typography>
+                      </>
+                    ) : (
+                      "—"
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    {!life.live ? (
+                      "—"
+                    ) : life.notStarted ? (
+                      <Typography variant="body2" color="info.main" fontWeight={700}>
+                        Starts in {pluralDays(life.startIn)}
+                      </Typography>
+                    ) : item.endDate ? (
+                      <Chip
+                        size="small"
+                        color={life.endIn <= item.reminderDaysBefore ? "warning" : "default"}
+                        variant={life.endIn <= item.reminderDaysBefore ? "filled" : "outlined"}
+                        label={
+                          life.endIn < 0
+                            ? `Ended ${pluralDays(Math.abs(life.endIn))} ago`
+                            : life.endIn === 0
+                              ? "Ends today"
+                              : `${pluralDays(life.endIn)} left`
+                        }
+                      />
+                    ) : (
+                      "Ongoing"
+                    )}
+                  </TableCell>
+                  <TableCell>{item.endDate ? dateLabel(item.endDate) : "No end date"}</TableCell>
+                  <TableCell>
+                    {item.reminderDaysBefore} {item.reminderDaysBefore === 1 ? "day" : "days"} before
+                  </TableCell>
+                  <TableCell>
+                    <Chip
+                      size="small"
+                      color={life.notStarted ? "info" : statusColor[item.status] || "default"}
+                      label={life.notStarted ? "SCHEDULED" : item.status}
                     />
                   </TableCell>
                   <TableCell sx={{ minWidth: 320 }}>
@@ -1029,7 +1135,7 @@ export default function RecurringPage() {
                     </Stack>
                   </TableCell>
                 </TableRow>
-              ))}
+              );})}
             </TableBody>
           </Table>
         </TableContainer>

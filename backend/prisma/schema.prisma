@@ -42,6 +42,10 @@ model User {
 
   paymentNotification PaymentNotification[]
 
+  supportTickets   SupportTicket[]  @relation("TicketCreator")
+  resolvedTickets  SupportTicket[]  @relation("TicketResolver")
+  supportMessages  SupportMessage[] @relation("MessageSender")
+
   @@map("users")
 }
 
@@ -423,4 +427,63 @@ model PaymentNotification {
   @@unique([userId, recurringPaymentId, type, dueDate], map: "payment_notifications_user_recurring_type_date_key")
   @@index([userId, isRead, createdAt])
   @@map("payment_notifications")
+}
+
+enum TicketCategory {
+  TRANSACTION_DISPUTE
+  SALARY
+  LEDGER
+  RECURRING_PAYMENT
+  WALLET
+  LOAN
+  OTHER
+}
+
+enum TicketStatus {
+  OPEN
+  IN_REVIEW
+  RESOLVED
+  REJECTED
+}
+
+model SupportTicket {
+  id           String         @id @default(uuid())
+  reference    String         @unique
+  userId       String         @map("user_id")
+  subject      String
+  category     TicketCategory
+  status       TicketStatus   @default(OPEN)
+  txnReference String?        @map("txn_reference")
+  userUnread   Boolean        @default(false) @map("user_unread")
+  staffUnread  Boolean        @default(true) @map("staff_unread")
+  resolvedById String?        @map("resolved_by_id")
+  resolvedAt   DateTime?      @map("resolved_at")
+  createdAt    DateTime       @default(now()) @map("created_at")
+  updatedAt    DateTime       @updatedAt @map("updated_at")
+
+  user       User             @relation("TicketCreator", fields: [userId], references: [id], onDelete: Cascade)
+  resolvedBy User?            @relation("TicketResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+  messages   SupportMessage[]
+
+  @@index([userId, updatedAt])
+  @@index([status, staffUnread])
+  @@map("support_tickets")
+}
+
+model SupportMessage {
+  id             String   @id @default(uuid())
+  ticketId       String   @map("ticket_id")
+  senderId       String   @map("sender_id")
+  body           String
+  isSystem       Boolean  @default(false) @map("is_system")
+  attachmentPath String?  @map("attachment_path")
+  attachmentName String?  @map("attachment_name")
+  attachmentType String?  @map("attachment_type")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  ticket SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  sender User          @relation("MessageSender", fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId, createdAt])
+  @@map("support_messages")
 }
