@@ -1,4 +1,7 @@
 import AccountBalanceWalletRounded from "@mui/icons-material/AccountBalanceWalletRounded";
+import AccountBalanceRounded from "@mui/icons-material/AccountBalanceRounded";
+import PaymentsRounded from "@mui/icons-material/PaymentsRounded";
+import GroupsRounded from "@mui/icons-material/GroupsRounded";
 import {
   alpha,
   Avatar,
@@ -54,6 +57,17 @@ const NAV_GROUPS = [
       },
       { id: "ledger", label: "Ledger", Icon: ReceiptLongRounded },
       { id: "recurring", label: "Recurring Payments", Icon: AutorenewRounded },
+      { id: "loans", label: "Loans & Debt", Icon: AccountBalanceRounded },
+      {
+        id: "debt-management",
+        label: "Debt Management",
+        Icon: PaymentsRounded,
+      },
+      {
+        id: "shared-expenses",
+        label: "Shared Expenses",
+        Icon: GroupsRounded,
+      },
     ],
   },
   {

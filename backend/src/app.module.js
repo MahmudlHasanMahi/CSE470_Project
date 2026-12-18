@@ -8,6 +8,9 @@ import { LedgerModule } from './ledger/ledger.module';
 import { RecurringPaymentsModule } from './recurring-payments/recurring-payment.module';
 import { FinancialHealthModule } from './financial-health/financial-health.module';
 import { FinancialScenariosModule } from './financial-scenarios/financial-scenarios.module';
+import { LoansModule } from './loans/loans.module';
+import { DebtPlanningModule } from './debt-planning/debt-planning.module';
+import { SharedExpensesModule } from './shared-expenses/shared-expenses.module';
 
 @Module({
   imports: [
@@ -19,6 +22,9 @@ import { FinancialScenariosModule } from './financial-scenarios/financial-scenar
     RecurringPaymentsModule,
     FinancialHealthModule,
     FinancialScenariosModule,
+    LoansModule,
+    DebtPlanningModule,
+    SharedExpensesModule,
   ],
   controllers: [HealthController],
 })

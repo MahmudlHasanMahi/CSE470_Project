@@ -26,6 +26,9 @@ import { alpha } from "@mui/material/styles";
 import { motion } from "framer-motion";
 import GridViewRounded from "@mui/icons-material/GridViewRounded";
 import AccountBalanceWalletRounded from "@mui/icons-material/AccountBalanceWalletRounded";
+import AccountBalanceRounded from "@mui/icons-material/AccountBalanceRounded";
+import PaymentsRounded from "@mui/icons-material/PaymentsRounded";
+import GroupsRounded from "@mui/icons-material/GroupsRounded";
 import SwapHorizRounded from "@mui/icons-material/SwapHorizRounded";
 import FactCheckRounded from "@mui/icons-material/FactCheckRounded";
 import NotificationsRounded from "@mui/icons-material/NotificationsRounded";
@@ -64,6 +67,17 @@ export const NAV_GROUPS = [
       },
       { id: "ledger", label: "Ledger", Icon: ReceiptLongRounded },
       { id: "recurring", label: "Recurring Payments", Icon: AutorenewRounded },
+      { id: "loans", label: "Loans & Debt", Icon: AccountBalanceRounded },
+      {
+        id: "debt-management",
+        label: "Debt Management",
+        Icon: PaymentsRounded,
+      },
+      {
+        id: "shared-expenses",
+        label: "Shared Expenses",
+        Icon: GroupsRounded,
+      },
     ],
   },
   {

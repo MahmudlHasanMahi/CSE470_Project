@@ -1,1 +1,4 @@
 migrations
+!prisma/migrations/
+!prisma/migrations/**
+uploads/

@@ -1,419 +1,1084 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
   Box,
   Button,
   Chip,
   CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   IconButton,
   MenuItem,
+  Slider,
   Snackbar,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableRow,
   TextField,
   Typography,
 } from "@mui/material";
 import AddRounded from "@mui/icons-material/AddRounded";
 import DeleteOutlineRounded from "@mui/icons-material/DeleteOutlineRounded";
 import {
-  Bar,
-  BarChart,
   CartesianGrid,
   Legend,
+  Line,
+  LineChart,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip as ChartTooltip,
   XAxis,
   YAxis,
 } from "recharts";
 import { Stagger } from "../motion.jsx";
-import { Btn, Caption, ConfirmDialog, EmptyState, Panel, StatCard } from "../components/SharedUI.jsx";
+import {
+  Btn,
+  Caption,
+  ConfirmDialog,
+  EmptyState,
+  Panel,
+} from "../components/SharedUI.jsx";
+import { useExpenseCategories } from "../../../api/categories.api.js";
 import {
   useDeleteScenario,
   useSaveScenario,
   useSavedScenarios,
-  useScenarioBaseline,
   useScenarioCalculation,
 } from "../../../api/financial-scenarios.api.js";
+import { FINANCIAL_SCENARIOS_KEY } from "../../../api/financial-health.api.js";
 import { formatDate } from "../../../utils/format.js";
 import {
   apiErrorMessage,
   formatPercent,
-  formatPoints,
-  formatSigned,
   formatTaka,
   monthLabel,
 } from "../../../utils/money.js";
 
 const CHANGE_TYPES = [
-  { value: "ADD_EXPENSE", label: "Add an expense" },
-  { value: "REDUCE_EXPENSE", label: "Reduce an expense" },
-  { value: "ADD_INCOME", label: "Add income" },
+  { value: "INCOME_CHANGE_PERCENT", label: "Income changes by %" },
+  { value: "NEW_MONTHLY_EXPENSE", label: "New monthly expense" },
+  { value: "ONE_TIME_PURCHASE", label: "One-time purchase" },
+  { value: "CATEGORY_CUT_PERCENT", label: "Cut a category by %" },
 ];
-const TYPE_LABEL = Object.fromEntries(CHANGE_TYPES.map((t) => [t.value, t.label]));
-const SEVERITY = { positive: "success", warning: "warning", error: "error", info: "info" };
+const LEGACY_TYPES = {
+  ADD_EXPENSE: "Legacy: Add expense",
+  REDUCE_EXPENSE: "Legacy: Reduce expense",
+  ADD_INCOME: "Legacy: Add income",
+};
+const AMOUNT_PATTERN = /^\d{1,12}(\.\d{1,2})?$/;
+const PERCENT_PATTERN = /^-?\d{1,4}(\.\d{1,2})?$/;
+const COLORS = {
+  baseline: "#9E8AB8",
+  scenario: "#7743DB",
+  zero: "#D96C75",
+};
 
-// Same rule as the backend (12 digits, up to 2 decimals). The backend is the real judge.
-const validAmount = (v) => /^\d{1,12}(\.\d{1,2})?$/.test(String(v).trim()) && Number(v) > 0;
-let rowId = 0;
-const blankRow = (changeType = "ADD_EXPENSE") => ({
-  key: ++rowId,
+const makeRow = (id, changeType = "NEW_MONTHLY_EXPENSE") => ({
+  id,
   changeType,
-  category: "",
   amount: "",
+  percent: "",
+  startMonth: 1,
+  categoryId: "",
+  category: "",
   description: "",
 });
 
-const grid = (min) => ({
-  display: "grid",
-  gridTemplateColumns: `repeat(auto-fit, minmax(${min}px, 1fr))`,
-  gap: 2,
-});
-
-function useDebounced(value, ms = 400) {
-  const [v, setV] = useState(value);
-  useEffect(() => {
-    const t = setTimeout(() => setV(value), ms);
-    return () => clearTimeout(t);
-  }, [value, ms]);
-  return v;
-}
-
-const Delta = ({ value, goodWhenPositive = true, format = formatSigned }) => {
-  if (value === null || value === undefined || value === 0) return null;
-  const good = (value > 0) === goodWhenPositive;
+const isLegacy = (changeType) => Object.hasOwn(LEGACY_TYPES, changeType);
+const isAmountType = (changeType) =>
+  [
+    "NEW_MONTHLY_EXPENSE",
+    "ONE_TIME_PURCHASE",
+    ...Object.keys(LEGACY_TYPES),
+  ].includes(changeType);
+const isPercentType = (changeType) =>
+  ["INCOME_CHANGE_PERCENT", "CATEGORY_CUT_PERCENT"].includes(changeType);
+const isBlank = (row) =>
+  !String(row.amount).trim() &&
+  !String(row.percent).trim() &&
+  !row.categoryId &&
+  !row.category;
+const validAmount = (value) =>
+  AMOUNT_PATTERN.test(String(value).trim()) && Number(value) >= 0;
+const validPercent = (value, min, max) => {
+  const text = String(value).trim();
+  const number = Number(text);
   return (
-    <Typography
-      component="span"
-      variant="caption"
-      sx={{ ml: 1, fontWeight: 700, color: good ? "success.main" : "error.main" }}
-    >
-      {format(value)}
-    </Typography>
+    PERCENT_PATTERN.test(text) &&
+    Number.isFinite(number) &&
+    number >= min &&
+    number <= max
   );
 };
+const validStartMonth = (value, horizonMonths) =>
+  Number.isInteger(Number(value)) &&
+  Number(value) >= 1 &&
+  Number(value) <= horizonMonths;
+
+function isValidRow(row, horizonMonths) {
+  switch (row.changeType) {
+    case "INCOME_CHANGE_PERCENT":
+      return validPercent(row.percent, -100, 500);
+    case "NEW_MONTHLY_EXPENSE":
+    case "ONE_TIME_PURCHASE":
+      return (
+        validAmount(row.amount) &&
+        validStartMonth(row.startMonth, horizonMonths)
+      );
+    case "CATEGORY_CUT_PERCENT":
+      return (
+        Boolean(row.categoryId) &&
+        validPercent(row.percent, 0, 100)
+      );
+    case "ADD_EXPENSE":
+    case "REDUCE_EXPENSE":
+    case "ADD_INCOME":
+      return validAmount(row.amount);
+    default:
+      return false;
+  }
+}
+
+function describeChange(item, categories) {
+  switch (item.changeType) {
+    case "INCOME_CHANGE_PERCENT":
+      return `Income ${Number(item.percent) > 0 ? "increases" : "changes"} by ${formatPercent(item.percent, 2)}`;
+    case "NEW_MONTHLY_EXPENSE":
+      return `New monthly expense ${formatTaka(item.amount)} from month ${item.startMonth || 1}`;
+    case "ONE_TIME_PURCHASE":
+      return `One-time purchase ${formatTaka(item.amount)} in month ${item.startMonth || 1}`;
+    case "CATEGORY_CUT_PERCENT": {
+      const categoryName =
+        categories.find((category) => category.id === item.categoryId)?.name ||
+        item.category ||
+        "category";
+      return `Cut ${categoryName} by ${formatPercent(item.percent, 2)}`;
+    }
+    default:
+      return `${LEGACY_TYPES[item.changeType] || item.changeType}: ${formatTaka(item.amount)}`;
+  }
+}
+
+function useDebounced(value, delay = 400) {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(value), delay);
+    return () => clearTimeout(timer);
+  }, [value, delay]);
+  return debounced;
+}
+
+function ComparisonCard({ title, before, after, format = formatTaka }) {
+  return (
+    <Panel title={title}>
+      <Box sx={{ display: "grid", gap: 1.5 }}>
+        <Box>
+          <Caption block>Baseline</Caption>
+          <Typography variant="h6" fontWeight={700}>
+            {format(before)}
+          </Typography>
+        </Box>
+        <Box>
+          <Caption block>With changes</Caption>
+          <Typography variant="h6" fontWeight={700} color="primary.main">
+            {format(after)}
+          </Typography>
+        </Box>
+      </Box>
+    </Panel>
+  );
+}
+
+function HealthCard({ title, health }) {
+  const beforeScore = health?.before?.score;
+  const afterScore = health?.after?.score;
+  const scoreTone = (value) =>
+    value >= 80
+      ? "success"
+      : value >= 60
+        ? "primary"
+        : value >= 40
+          ? "warning"
+          : "error";
+  const beforeValue =
+    Number.isFinite(Number(beforeScore)) && beforeScore !== null
+      ? Number(beforeScore)
+      : null;
+  const afterValue =
+    Number.isFinite(Number(afterScore)) && afterScore !== null
+      ? Number(afterScore)
+      : null;
+
+  return (
+    <Panel title={title}>
+      <Box sx={{ display: "grid", gap: 1.5 }}>
+        <Box>
+          <Caption block>Baseline</Caption>
+          <Typography variant="h6" fontWeight={700}>
+            {beforeValue === null ? "—" : `${beforeValue}/100`}
+          </Typography>
+          {health?.before?.rating && (
+            <Chip
+              size="small"
+              label={health.before.rating}
+              color={scoreTone(beforeValue)}
+            />
+          )}
+        </Box>
+        <Box>
+          <Caption block>With changes</Caption>
+          <Typography variant="h6" fontWeight={700} color="primary.main">
+            {afterValue === null ? "—" : `${afterValue}/100`}
+          </Typography>
+          {health?.after?.rating && (
+            <Chip
+              size="small"
+              label={health.after.rating}
+              color={scoreTone(afterValue)}
+            />
+          )}
+        </Box>
+      </Box>
+    </Panel>
+  );
+}
+
+function firstNegativeLabel(value, horizonMonths) {
+  if (!value) return `Never within ${horizonMonths} months`;
+  return `Month ${value.index} (${monthLabel(value.month)})`;
+}
 
 export default function FinancialScenariosView() {
-  const [name, setName] = useState("");
+  const queryClient = useQueryClient();
+  const nextRowId = useRef(1);
+  const [rows, setRows] = useState(() => [makeRow(1)]);
+  const [horizonMonths, setHorizonMonths] = useState(12);
+  const [saveOpen, setSaveOpen] = useState(false);
+  const [scenarioName, setScenarioName] = useState("");
   const [description, setDescription] = useState("");
-  const [rows, setRows] = useState([blankRow()]);
-  const [toast, setToast] = useState(null);
   const [toDelete, setToDelete] = useState(null);
+  const [toast, setToast] = useState(null);
 
-  const baselineQuery = useScenarioBaseline();
+  const categoriesQuery = useExpenseCategories();
   const savedQuery = useSavedScenarios();
   const save = useSaveScenario();
   const remove = useDeleteScenario();
-
-  // Only rows with a valid amount are sent for calculation.
-  const payload = useMemo(
-    () =>
-      rows
-        .filter((r) => validAmount(r.amount))
-        .map((r) => ({
-          changeType: r.changeType,
-          amount: String(r.amount).trim(),
-          ...(r.category.trim() && { category: r.category.trim() }),
-        })),
-    [rows],
+  const categories = Array.isArray(categoriesQuery.data)
+    ? categoriesQuery.data
+    : [];
+  const rowsValid = rows.every(
+    (row) => isBlank(row) || isValidRow(row, horizonMonths),
   );
-  const debounced = useDebounced(payload);
-  const calcQuery = useScenarioCalculation(debounced);
 
-  const setRow = (key, patch) =>
-    setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
+  const items = useMemo(() => {
+    if (!rowsValid) return [];
+    return rows
+      .filter((row) => !isBlank(row))
+      .map((row) => {
+        const item = { changeType: row.changeType };
+        if (isAmountType(row.changeType)) {
+          item.amount = String(row.amount).trim();
+        }
+        if (isPercentType(row.changeType)) {
+          item.percent = Number(row.percent);
+        }
+        if (
+          row.changeType === "NEW_MONTHLY_EXPENSE" ||
+          row.changeType === "ONE_TIME_PURCHASE"
+        ) {
+          item.startMonth = Number(row.startMonth);
+        }
+        if (row.changeType === "CATEGORY_CUT_PERCENT") {
+          item.categoryId = row.categoryId;
+        }
+        if (row.category.trim()) item.category = row.category.trim();
+        if (row.description.trim()) {
+          item.description = row.description.trim();
+        }
+        return item;
+      });
+  }, [rows, rowsValid]);
 
-  if (baselineQuery.isLoading) {
-    return (
-      <Box sx={{ py: 10, display: "grid", placeItems: "center" }}>
-        <CircularProgress />
-      </Box>
+  const input = useMemo(
+    () => JSON.stringify({ horizonMonths, items }),
+    [horizonMonths, items],
+  );
+  const debouncedInput = useDebounced(input);
+  const calculationInput = useMemo(
+    () => JSON.parse(debouncedInput),
+    [debouncedInput],
+  );
+  const calculationIsCurrent = input === debouncedInput && rowsValid;
+  const calculationQuery = useScenarioCalculation(
+    calculationInput.horizonMonths,
+    calculationInput.items,
+    { enabled: calculationIsCurrent },
+  );
+  const result = calculationIsCurrent ? calculationQuery.data : undefined;
+
+  const updateRow = (id, updates) =>
+    setRows((current) =>
+      current.map((row) => (row.id === id ? { ...row, ...updates } : row)),
     );
-  }
-  if (baselineQuery.error) {
-    return (
-      <Alert
-        severity="error"
-        action={<Button onClick={() => baselineQuery.refetch()}>Retry</Button>}
-        sx={{ borderRadius: "12px" }}
-      >
-        {apiErrorMessage(baselineQuery.error, "Could not load your financial position.")}
-      </Alert>
-    );
-  }
 
-  const base = baselineQuery.data;
-  const hasChanges = payload.length > 0 && calcQuery.data;
-  const result = hasChanges ? calcQuery.data : base;
-  const noWallet = !base.wallets.personal;
+  const changeType = (id, value) =>
+    updateRow(id, {
+      changeType: value,
+      amount: "",
+      percent: "",
+      startMonth: 1,
+      categoryId: "",
+      category: "",
+    });
 
-  const chartData = [
-    { name: "Income", Original: result.original.income, "With changes": result.scenario.income },
-    { name: "Expenses", Original: result.original.expense, "With changes": result.scenario.expense },
-    { name: "Savings", Original: result.original.savings, "With changes": result.scenario.savings },
-  ];
+  const addRow = () => {
+    nextRowId.current += 1;
+    setRows((current) => [...current, makeRow(nextRowId.current)]);
+  };
 
-  const canSave =
-    name.trim() && payload.length > 0 && payload.length === rows.filter((r) => r.amount !== "").length;
+  const openScenario = (scenario) => {
+    setHorizonMonths(scenario.horizonMonths || 12);
+    setScenarioName(scenario.name);
+    setDescription(scenario.description || "");
+    const loadedRows = (scenario.items || []).map((item) => {
+      nextRowId.current += 1;
+      return {
+        ...makeRow(nextRowId.current, item.changeType),
+        amount: item.amount === null ? "" : String(item.amount),
+        percent: item.percent === null ? "" : String(item.percent),
+        startMonth: item.startMonth || 1,
+        categoryId: item.categoryId || "",
+        category: item.category || "",
+        description: item.description || "",
+      };
+    });
+    setRows(loadedRows.length ? loadedRows : [makeRow(++nextRowId.current)]);
+    queryClient.invalidateQueries({
+      queryKey: [FINANCIAL_SCENARIOS_KEY, "calculate"],
+    });
+    setToast({
+      severity: "info",
+      message: "Scenario loaded and recalculated using your current financial data.",
+    });
+  };
 
-  const handleSave = () => {
+  const saveScenario = () => {
     save.mutate(
       {
-        name: name.trim(),
+        name: scenarioName.trim(),
         description: description.trim() || undefined,
-        items: payload.map((p, i) => ({
-          ...p,
-          description: rows.filter((r) => validAmount(r.amount))[i].description.trim() || undefined,
-        })),
+        horizonMonths,
+        items,
       },
       {
-        onSuccess: () => setToast({ severity: "success", message: "Scenario saved. Your actual finances were not changed." }),
-        onError: (e) => setToast({ severity: "error", message: apiErrorMessage(e, "Could not save the scenario.") }),
+        onSuccess: () => {
+          setSaveOpen(false);
+          setToast({
+            severity: "success",
+            message: "Scenario saved. It did not change your real financial data.",
+          });
+        },
+        onError: (error) =>
+          setToast({
+            severity: "error",
+            message: apiErrorMessage(error, "Could not save this scenario."),
+          }),
       },
     );
   };
 
-  const loadScenario = (s) => {
-    setName(s.name);
-    setDescription(s.description || "");
-    setRows(
-      s.items.map((i) => ({
-        key: ++rowId,
-        changeType: i.changeType,
-        category: i.category || "",
-        amount: String(i.amount),
-        description: i.description || "",
-      })),
-    );
-  };
-
-  const confirmDelete = () =>
+  const confirmDelete = () => {
+    if (!toDelete) return;
     remove.mutate(toDelete.id, {
       onSuccess: () => {
         setToDelete(null);
         setToast({ severity: "success", message: "Scenario deleted." });
       },
-      onError: (e) => {
+      onError: (error) => {
         setToDelete(null);
-        setToast({ severity: "error", message: apiErrorMessage(e, "Could not delete the scenario.") });
+        setToast({
+          severity: "error",
+          message: apiErrorMessage(error, "Could not delete the scenario."),
+        });
       },
     });
+  };
 
-  const cmpRows = [
-    { label: "Income", a: result.actual.income, o: result.original.income, s: result.scenario.income, d: result.difference.income, good: true },
-    { label: "Expenses", a: result.actual.expense, o: result.original.expense, s: result.scenario.expense, d: result.difference.expense, good: false },
-    { label: "Savings", a: result.actual.savings, o: result.original.savings, s: result.scenario.savings, d: result.difference.savings, good: true },
-    { label: "Wallet balance", a: result.actual.walletBalance, o: result.original.projectedEndBalance, s: result.scenario.projectedEndBalance, d: result.difference.projectedEndBalance, good: true },
-  ];
+  const savedScenarios = Array.isArray(savedQuery.data)
+    ? savedQuery.data
+    : [];
+  const canSave =
+    scenarioName.trim().length > 0 &&
+    scenarioName.trim().length <= 100 &&
+    description.length <= 500 &&
+    items.length > 0 &&
+    rowsValid;
+  const notEnoughHistory =
+    calculationQuery.error &&
+    /not enough history/i.test(apiErrorMessage(calculationQuery.error, ""));
+
+  const baselineMonths = result?.baseline?.projection?.months || [];
+  const scenarioMonths = result?.scenario?.projection?.months || [];
+  const chartData = baselineMonths.map((month, index) => {
+    const scenarioMonth = scenarioMonths[index] || {};
+    return {
+      label: monthLabel(month.month, true),
+      baselineBalance: Number(month.balance) || 0,
+      scenarioBalance: Number(scenarioMonth.balance) || 0,
+      baselineSurplus: Number(month.surplus) || 0,
+      scenarioSurplus: Number(scenarioMonth.surplus) || 0,
+    };
+  });
 
   return (
     <Stagger>
       <Box sx={{ mb: 3 }}>
-        <Typography variant="h5">Scenario Planning</Typography>
-        <Caption block>
-          A what-if simulator for {monthLabel(base.baseline.month)}. Nothing here changes your wallet
-          balance or your recorded transactions.
+        <Typography variant="h5">Financial Scenario Planning</Typography>
+        <Caption block sx={{ mt: 0.5 }}>
+          Explore how possible changes affect your future finances. Scenarios
+          never modify your wallet, transactions, or loans.
         </Caption>
       </Box>
 
-      {noWallet ? (
-        <EmptyState
-          title="No personal wallet found"
-          description="The simulator needs a personal wallet to use as its starting point."
-        />
-      ) : (
-        <Box sx={{ display: "grid", gap: 3 }}>
-          {/* 1. Starting position */}
-          <Panel
-            title="Where you stand today"
-            subtitle={`Day ${base.baseline.dayOfMonth} of ${base.baseline.daysInMonth}`}
-          >
-            <Box sx={grid(210)}>
-              <StatCard label="Monthly income so far" value={base.actual.income} format={formatTaka} tone="success" note="Actual" />
-              <StatCard label="Spent so far" value={base.actual.expense} format={formatTaka} tone="error" note="Actual" />
-              <StatCard label="Wallet balance now" value={base.actual.walletBalance} format={formatTaka} note="Actual" />
-              <StatCard label="Expected month-end spending" value={base.original.expense} format={formatTaka} tone="warning" note={`Estimate · ${base.baseline.confidence} confidence`} />
-              <StatCard label="Predicted remaining balance" value={base.original.projectedEndBalance} format={formatTaka} note="Estimate · wallet at month end" />
-              <StatCard label="Predicted savings" value={base.original.savings} format={formatTaka} tone="success" note={`Estimate · ${formatPercent(base.original.savingsRate)} of income`} />
-            </Box>
-            {!base.history.hasEnoughHistory && (
-              <Alert severity="info" sx={{ mt: 2, borderRadius: "10px" }}>
-                There is little spending history, so the projection uses only this month&apos;s pace.
-              </Alert>
-            )}
-          </Panel>
+      <Box sx={{ display: "grid", gap: 3 }}>
+        <Panel
+          title="Projection horizon"
+          subtitle="Choose how many months to project"
+          action={
+            <Chip
+              color="primary"
+              variant="outlined"
+              label={`${horizonMonths} months`}
+            />
+          }
+        >
+          <Slider
+            aria-label="Projection horizon in months"
+            min={3}
+            max={36}
+            step={1}
+            value={horizonMonths}
+            valueLabelDisplay="auto"
+            valueLabelFormat={(value) => `${value} months`}
+            onChange={(_, value) => setHorizonMonths(value)}
+          />
+          <Box sx={{ display: "flex", justifyContent: "space-between" }}>
+            <Caption>3 months</Caption>
+            <Caption>36 months</Caption>
+          </Box>
+        </Panel>
 
-          {/* 2. Builder */}
-          <Panel title="What if…" subtitle="Add the changes you want to test">
-            <Box sx={{ display: "grid", gap: 1.5 }}>
-              {rows.map((r) => {
-                const bad = r.amount !== "" && !validAmount(r.amount);
-                return (
-                  <Box key={r.key} sx={{ display: "grid", gap: 1.25, gridTemplateColumns: { xs: "1fr", md: "190px 1fr 150px 1fr auto" }, alignItems: "start" }}>
-                    <TextField select size="small" label="Change" value={r.changeType} onChange={(e) => setRow(r.key, { changeType: e.target.value })}>
-                      {CHANGE_TYPES.map((t) => (
-                        <MenuItem key={t.value} value={t.value}>{t.label}</MenuItem>
+        <Panel
+          title="Build your adjustments"
+          subtitle="Blank rows are ignored; choose from the four supported changes."
+        >
+          {categoriesQuery.error && (
+            <Alert
+              severity="error"
+              action={
+                <Button onClick={() => categoriesQuery.refetch()}>
+                  Retry
+                </Button>
+              }
+              sx={{ mb: 2, borderRadius: "10px" }}
+            >
+              {apiErrorMessage(
+                categoriesQuery.error,
+                "Could not load expense categories.",
+              )}
+            </Alert>
+          )}
+          {rows.map((row) => {
+            const legacy = isLegacy(row.changeType);
+            return (
+              <Box
+                key={row.id}
+                sx={{
+                  mb: 1.5,
+                  p: 1.5,
+                  border: 1,
+                  borderColor: "divider",
+                  borderRadius: "10px",
+                  display: "grid",
+                  gap: 1.25,
+                  gridTemplateColumns: {
+                    xs: "1fr",
+                    sm: "repeat(2, minmax(0, 1fr))",
+                    lg: "repeat(4, minmax(0, 1fr)) auto",
+                  },
+                  alignItems: "start",
+                }}
+              >
+                <TextField
+                  select
+                  size="small"
+                  label="Adjustment type"
+                  value={row.changeType}
+                  onChange={(event) => changeType(row.id, event.target.value)}
+                >
+                  {CHANGE_TYPES.map((type) => (
+                    <MenuItem key={type.value} value={type.value}>
+                      {type.label}
+                    </MenuItem>
+                  ))}
+                  {legacy && (
+                    <MenuItem value={row.changeType} disabled>
+                      {LEGACY_TYPES[row.changeType]} (saved scenario)
+                    </MenuItem>
+                  )}
+                </TextField>
+
+                {row.changeType === "INCOME_CHANGE_PERCENT" && (
+                  <TextField
+                    size="small"
+                    type="number"
+                    label="Income change (%)"
+                    value={row.percent}
+                    onChange={(event) =>
+                      updateRow(row.id, { percent: event.target.value })
+                    }
+                    error={
+                      Boolean(row.percent) &&
+                      !validPercent(row.percent, -100, 500)
+                    }
+                    helperText="−100% to 500%; starts in month 1"
+                    slotProps={{
+                      htmlInput: { min: -100, max: 500, step: 0.01 },
+                    }}
+                  />
+                )}
+
+                {(row.changeType === "NEW_MONTHLY_EXPENSE" ||
+                  row.changeType === "ONE_TIME_PURCHASE" ||
+                  legacy) && (
+                  <TextField
+                    size="small"
+                    label="Amount (৳)"
+                    value={row.amount}
+                    onChange={(event) =>
+                      updateRow(row.id, { amount: event.target.value })
+                    }
+                    error={
+                      Boolean(row.amount) && !validAmount(row.amount)
+                    }
+                    helperText="Up to 2 decimal places"
+                    slotProps={{
+                      htmlInput: { inputMode: "decimal" },
+                    }}
+                  />
+                )}
+
+                {(row.changeType === "NEW_MONTHLY_EXPENSE" ||
+                  row.changeType === "ONE_TIME_PURCHASE") && (
+                  <TextField
+                    select
+                    size="small"
+                    label={
+                      row.changeType === "ONE_TIME_PURCHASE"
+                        ? "Purchase month"
+                        : "Starts in month"
+                    }
+                    value={row.startMonth}
+                    onChange={(event) =>
+                      updateRow(row.id, {
+                        startMonth: Number(event.target.value),
+                      })
+                    }
+                  >
+                    {Array.from({ length: horizonMonths }, (_, index) => (
+                      <MenuItem key={index + 1} value={index + 1}>
+                        Month {index + 1}
+                      </MenuItem>
+                    ))}
+                  </TextField>
+                )}
+
+                {row.changeType === "CATEGORY_CUT_PERCENT" && (
+                  <>
+                    <TextField
+                      select
+                      size="small"
+                      label="Expense category"
+                      value={row.categoryId}
+                      onChange={(event) =>
+                        updateRow(row.id, { categoryId: event.target.value })
+                      }
+                      error={!row.categoryId && Boolean(row.percent)}
+                      helperText={
+                        categories.length
+                          ? "Choose a category to cut"
+                          : "No categorized expenses found in recent history"
+                      }
+                    >
+                      <MenuItem value="" disabled>
+                        Select a category
+                      </MenuItem>
+                      {categories.map((category) => (
+                        <MenuItem key={category.id} value={category.id}>
+                          {category.name}
+                        </MenuItem>
                       ))}
                     </TextField>
-                    <TextField size="small" label="Category (optional)" placeholder="e.g. Transportation" value={r.category} onChange={(e) => setRow(r.key, { category: e.target.value })} />
                     <TextField
                       size="small"
-                      label="Amount (৳)"
-                      value={r.amount}
-                      error={bad}
-                      helperText={bad ? "Up to 2 decimals" : " "}
-                      onChange={(e) => setRow(r.key, { amount: e.target.value })}
-                      slotProps={{ htmlInput: { inputMode: "decimal" } }}
+                      type="number"
+                      label="Cut (%)"
+                      value={row.percent}
+                      onChange={(event) =>
+                        updateRow(row.id, { percent: event.target.value })
+                      }
+                      error={
+                        Boolean(row.percent) &&
+                        !validPercent(row.percent, 0, 100)
+                      }
+                      helperText="0% to 100%; starts in month 1"
+                      slotProps={{ htmlInput: { min: 0, max: 100, step: 0.01 } }}
                     />
-                    <TextField size="small" label="Note (optional)" placeholder="e.g. New laptop" value={r.description} onChange={(e) => setRow(r.key, { description: e.target.value })} />
-                    <IconButton
-                      aria-label="Remove change"
-                      disabled={rows.length === 1}
-                      onClick={() => setRows((rs) => rs.filter((x) => x.key !== r.key))}
-                    >
-                      <DeleteOutlineRounded fontSize="small" />
-                    </IconButton>
-                  </Box>
-                );
-              })}
-            </Box>
-            <Btn sx={{ mt: 1 }} startIcon={<AddRounded />} onClick={() => setRows((rs) => [...rs, blankRow()])}>
-              Add another change
-            </Btn>
-          </Panel>
+                  </>
+                )}
 
-          {/* 3. Comparison */}
-          <Panel
-            title="Impact"
-            subtitle="Actual so far, the original projection, and the projection with your changes"
-            action={calcQuery.isFetching && <CircularProgress size={18} />}
-          >
-            {calcQuery.error && (
-              <Alert severity="error" sx={{ mb: 2, borderRadius: "10px" }}>
-                {apiErrorMessage(calcQuery.error, "Could not calculate the impact.")}
-              </Alert>
-            )}
+                {legacy && row.category && (
+                  <TextField
+                    size="small"
+                    label="Saved category label"
+                    value={row.category}
+                    onChange={(event) =>
+                      updateRow(row.id, { category: event.target.value })
+                    }
+                  />
+                )}
 
-            <Box sx={{ overflowX: "auto" }}>
-              <Table size="small">
-                <TableHead>
-                  <TableRow>
-                    <TableCell />
-                    <TableCell align="right">Actual <Chip size="small" label="Actual" /></TableCell>
-                    <TableCell align="right">Original projection <Chip size="small" variant="outlined" label="Estimate" /></TableCell>
-                    <TableCell align="right">With your changes <Chip size="small" color="primary" variant="outlined" label="Estimate" /></TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {cmpRows.map((c) => (
-                    <TableRow key={c.label}>
-                      <TableCell sx={{ fontWeight: 600 }}>{c.label}</TableCell>
-                      <TableCell align="right">{formatTaka(c.a)}</TableCell>
-                      <TableCell align="right">{formatTaka(c.o)}</TableCell>
-                      <TableCell align="right" sx={{ fontWeight: 700 }}>
-                        {formatTaka(c.s)}
-                        {hasChanges && <Delta value={c.d} goodWhenPositive={c.good} />}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                  <TableRow>
-                    <TableCell sx={{ fontWeight: 600 }}>Savings rate</TableCell>
-                    <TableCell align="right">{formatPercent(result.actual.savingsRate)}</TableCell>
-                    <TableCell align="right">{formatPercent(result.original.savingsRate)}</TableCell>
-                    <TableCell align="right" sx={{ fontWeight: 700 }}>
-                      {formatPercent(result.scenario.savingsRate)}
-                      {hasChanges && <Delta value={result.difference.savingsRate} format={formatPoints} />}
-                    </TableCell>
-                  </TableRow>
-                </TableBody>
-              </Table>
-            </Box>
-            <Caption block sx={{ mt: 1 }}>
-              &ldquo;Wallet balance&rdquo; in the estimate columns is the expected balance at month end.
-            </Caption>
+                <TextField
+                  size="small"
+                  label="Note (optional)"
+                  value={row.description}
+                  onChange={(event) =>
+                    updateRow(row.id, { description: event.target.value })
+                  }
+                  slotProps={{ htmlInput: { maxLength: 255 } }}
+                />
+                <IconButton
+                  aria-label="Remove adjustment"
+                  onClick={() =>
+                    setRows((current) =>
+                      current.filter((entry) => entry.id !== row.id),
+                    )
+                  }
+                  sx={{ justifySelf: "center" }}
+                >
+                  <DeleteOutlineRounded />
+                </IconButton>
+              </Box>
+            );
+          })}
+          {!rowsValid && (
+            <Alert severity="warning" sx={{ mb: 1.5, borderRadius: "10px" }}>
+              Complete or remove invalid adjustments to update the projection.
+            </Alert>
+          )}
+          {categoriesQuery.data && categories.length === 0 && (
+            <Alert severity="info" sx={{ mb: 1.5, borderRadius: "10px" }}>
+              Category cuts are unavailable until categorized expenses appear
+              in your recent financial history.
+            </Alert>
+          )}
+          <Btn startIcon={<AddRounded />} variant="outlined" onClick={addRow}>
+            Add adjustment
+          </Btn>
+        </Panel>
 
-            {hasChanges && (
-              <Box sx={{ mt: 3, display: "grid", gap: 1 }}>
-                {result.feedback.map((f) => (
-                  <Alert key={f.id} severity={SEVERITY[f.severity] || "info"} variant="outlined" sx={{ borderRadius: "10px" }}>
-                    {f.message}
-                  </Alert>
-                ))}
+        <Panel
+          title="Projected impact"
+          subtitle="The baseline and scenario are recalculated using your latest available data."
+          action={
+            calculationQuery.isFetching ? (
+              <CircularProgress size={20} aria-label="Updating projection" />
+            ) : null
+          }
+        >
+          {!rowsValid && (
+            <EmptyState
+              title="Finish your adjustments"
+              description="Complete each started row or remove it to see the updated projection."
+            />
+          )}
+          {rowsValid && notEnoughHistory && (
+            <EmptyState
+              title="Not enough financial history yet"
+              description="Add a few posted income or expense records, then return to build a reliable scenario."
+            />
+          )}
+          {rowsValid && calculationQuery.error && !notEnoughHistory && (
+            <Alert
+              severity="error"
+              action={
+                <Button onClick={() => calculationQuery.refetch()}>
+                  Retry
+                </Button>
+              }
+              sx={{ borderRadius: "10px" }}
+            >
+              {apiErrorMessage(
+                calculationQuery.error,
+                "Could not calculate the scenario.",
+              )}
+            </Alert>
+          )}
+          {rowsValid &&
+            !calculationQuery.error &&
+            calculationQuery.isLoading && (
+              <Box sx={{ py: 6, display: "grid", placeItems: "center" }}>
+                <CircularProgress />
               </Box>
             )}
-
-            <Box sx={{ mt: 3 }}>
-              <ResponsiveContainer width="100%" height={260}>
-                <BarChart data={chartData}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                  <XAxis dataKey="name" />
-                  <YAxis tickFormatter={(v) => (Math.abs(v) >= 1000 ? `${Math.round(v / 1000)}k` : v)} />
-                  <ChartTooltip formatter={(v) => formatTaka(v)} />
-                  <Legend />
-                  <Bar dataKey="Original" fill="#C3ACD0" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="With changes" fill="#7743DB" radius={[4, 4, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            </Box>
-          </Panel>
-
-          {/* 4. Save */}
-          <Panel title="Save this scenario" subtitle="Saved separately from your real transactions">
-            <Box sx={{ display: "grid", gap: 1.5, gridTemplateColumns: { xs: "1fr", md: "1fr 2fr auto" }, alignItems: "start" }}>
-              <TextField size="small" label="Scenario name" placeholder="December plan" value={name} onChange={(e) => setName(e.target.value)} slotProps={{ htmlInput: { maxLength: 100 } }} />
-              <TextField size="small" label="Description (optional)" value={description} onChange={(e) => setDescription(e.target.value)} slotProps={{ htmlInput: { maxLength: 500 } }} />
-              <Btn variant="contained" disabled={!canSave || save.isPending} onClick={handleSave}>
-                {save.isPending ? "Saving…" : "Save scenario"}
-              </Btn>
-            </Box>
-          </Panel>
-
-          {/* 5. Saved scenarios */}
-          <Panel title="Saved scenarios">
-            {savedQuery.isLoading ? (
-              <CircularProgress size={22} />
-            ) : savedQuery.error ? (
-              <Alert severity="error">{apiErrorMessage(savedQuery.error)}</Alert>
-            ) : savedQuery.data.length === 0 ? (
-              <EmptyState title="No saved scenarios" description="Build a what-if above and save it to come back later." />
-            ) : (
-              <Box sx={{ display: "grid", gap: 1.5 }}>
-                {savedQuery.data.map((s) => (
-                  <Box key={s.id} sx={{ p: 2, borderRadius: "10px", border: 1, borderColor: "divider", display: "flex", justifyContent: "space-between", gap: 2, flexWrap: "wrap" }}>
+          {rowsValid && result && (
+            <Box sx={{ display: "grid", gap: 3 }}>
+              <Caption block>
+                Baseline uses {result.baseline.monthsConsidered} recent full
+                {result.baseline.monthsConsidered === 1 ? " month" : " months"}
+                ; confidence: {result.baseline.confidence}.
+              </Caption>
+              <Box
+                sx={{
+                  display: "grid",
+                  gap: 2,
+                  gridTemplateColumns: {
+                    xs: "1fr",
+                    sm: "repeat(2, minmax(0, 1fr))",
+                    xl: "repeat(4, minmax(0, 1fr))",
+                  },
+                }}
+              >
+                <ComparisonCard
+                  title="Average monthly surplus"
+                  before={result.baseline.projection.averageMonthlySurplus}
+                  after={result.scenario.projection.averageMonthlySurplus}
+                />
+                <HealthCard title="Health score" health={result.health} />
+                <ComparisonCard
+                  title="Ending balance"
+                  before={result.baseline.projection.endingBalance}
+                  after={result.scenario.projection.endingBalance}
+                />
+                <Panel title="First negative balance month">
+                  <Box sx={{ display: "grid", gap: 1.5 }}>
                     <Box>
-                      <Typography fontWeight={700}>{s.name}</Typography>
-                      <Caption block>Saved {formatDate(s.createdAt)}{s.description && ` · ${s.description}`}</Caption>
-                      <Box sx={{ mt: 0.75, display: "flex", gap: 0.75, flexWrap: "wrap" }}>
-                        {s.items.map((i) => (
-                          <Chip key={i.id} size="small" variant="outlined" label={`${TYPE_LABEL[i.changeType]}${i.category ? ` (${i.category})` : ""}: ${formatTaka(i.amount)}`} />
-                        ))}
-                      </Box>
+                      <Caption block>Baseline</Caption>
+                      <Typography variant="body1" fontWeight={700}>
+                        {firstNegativeLabel(
+                          result.baseline.projection.firstNegativeMonth,
+                          horizonMonths,
+                        )}
+                      </Typography>
                     </Box>
-                    <Box sx={{ display: "flex", gap: 1 }}>
-                      <Btn size="small" variant="outlined" onClick={() => loadScenario(s)}>Load &amp; recalculate</Btn>
-                      <Btn size="small" color="error" onClick={() => setToDelete(s)}>Delete</Btn>
+                    <Box>
+                      <Caption block>With changes</Caption>
+                      <Typography variant="body1" fontWeight={700}>
+                        {firstNegativeLabel(
+                          result.scenario.projection.firstNegativeMonth,
+                          horizonMonths,
+                        )}
+                      </Typography>
                     </Box>
                   </Box>
-                ))}
+                </Panel>
               </Box>
-            )}
-          </Panel>
-        </Box>
-      )}
+
+              {result.health?.note && (
+                <Alert severity="info" sx={{ borderRadius: "10px" }}>
+                  {result.health.note}
+                </Alert>
+              )}
+
+              {Array.isArray(result.feedback) && result.feedback.length > 0 && (
+                <Box sx={{ display: "grid", gap: 1 }}>
+                  {result.feedback.map((sentence, index) => (
+                    <Alert
+                      key={`${index}-${sentence}`}
+                      severity="info"
+                      variant="outlined"
+                      sx={{ borderRadius: "10px" }}
+                    >
+                      {sentence}
+                    </Alert>
+                  ))}
+                </Box>
+              )}
+
+              <Box
+                sx={{
+                  display: "grid",
+                  gap: 3,
+                  gridTemplateColumns: { xs: "1fr", lg: "1fr 1fr" },
+                }}
+              >
+                <Panel
+                  title="Balance over time"
+                  subtitle="Projected month-end wallet balance"
+                >
+                  <ResponsiveContainer width="100%" height={280}>
+                    <LineChart data={chartData}>
+                      <CartesianGrid
+                        strokeDasharray="3 3"
+                        vertical={false}
+                      />
+                      <XAxis dataKey="label" />
+                      <YAxis tickFormatter={formatTaka} />
+                      <ChartTooltip
+                        formatter={(value, name) => [
+                          formatTaka(value),
+                          name,
+                        ]}
+                      />
+                      <Legend />
+                      <ReferenceLine
+                        y={0}
+                        stroke={COLORS.zero}
+                        strokeDasharray="4 4"
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="baselineBalance"
+                        name="Baseline"
+                        stroke={COLORS.baseline}
+                        strokeWidth={2}
+                        dot={false}
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="scenarioBalance"
+                        name="With changes"
+                        stroke={COLORS.scenario}
+                        strokeWidth={2.5}
+                        dot={false}
+                      />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </Panel>
+                <Panel
+                  title="Monthly surplus"
+                  subtitle="Income minus projected expenses each month"
+                >
+                  <ResponsiveContainer width="100%" height={280}>
+                    <LineChart data={chartData}>
+                      <CartesianGrid
+                        strokeDasharray="3 3"
+                        vertical={false}
+                      />
+                      <XAxis dataKey="label" />
+                      <YAxis tickFormatter={formatTaka} />
+                      <ChartTooltip
+                        formatter={(value, name) => [
+                          formatTaka(value),
+                          name,
+                        ]}
+                      />
+                      <Legend />
+                      <ReferenceLine
+                        y={0}
+                        stroke={COLORS.zero}
+                        strokeDasharray="4 4"
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="baselineSurplus"
+                        name="Baseline"
+                        stroke={COLORS.baseline}
+                        strokeWidth={2}
+                        dot={false}
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="scenarioSurplus"
+                        name="With changes"
+                        stroke={COLORS.scenario}
+                        strokeWidth={2.5}
+                        dot={false}
+                      />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </Panel>
+              </Box>
+            </Box>
+          )}
+        </Panel>
+
+        <Panel
+          title="Saved scenarios"
+          subtitle="Opening a scenario loads its adjustments and recalculates against current data."
+        >
+          {savedQuery.isLoading ? (
+            <Box sx={{ py: 3, display: "grid", placeItems: "center" }}>
+              <CircularProgress size={24} />
+            </Box>
+          ) : savedQuery.error ? (
+            <Alert
+              severity="error"
+              action={<Button onClick={() => savedQuery.refetch()}>Retry</Button>}
+              sx={{ borderRadius: "10px" }}
+            >
+              {apiErrorMessage(
+                savedQuery.error,
+                "Could not load saved scenarios.",
+              )}
+            </Alert>
+          ) : savedScenarios.length === 0 ? (
+            <EmptyState
+              title="No saved scenarios"
+              description="Build a what-if above and save it to return to it later."
+            />
+          ) : (
+            <Box sx={{ display: "grid", gap: 1.5 }}>
+              {savedScenarios.map((scenario) => (
+                <Box
+                  key={scenario.id}
+                  sx={{
+                    p: 2,
+                    border: 1,
+                    borderColor: "divider",
+                    borderRadius: "10px",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 2,
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <Box sx={{ minWidth: 0 }}>
+                    <Typography fontWeight={700}>{scenario.name}</Typography>
+                    <Caption block>
+                      {scenario.horizonMonths || 12} months · Saved{" "}
+                      {formatDate(scenario.createdAt)}
+                      {scenario.description ? ` · ${scenario.description}` : ""}
+                    </Caption>
+                    <Box
+                      sx={{
+                        mt: 1,
+                        display: "flex",
+                        flexWrap: "wrap",
+                        gap: 0.75,
+                      }}
+                    >
+                      {(scenario.items || []).map((item) => (
+                        <Chip
+                          key={item.id}
+                          size="small"
+                          variant="outlined"
+                          label={describeChange(item, categories)}
+                        />
+                      ))}
+                    </Box>
+                  </Box>
+                  <Box sx={{ display: "flex", gap: 1 }}>
+                    <Btn
+                      size="small"
+                      variant="outlined"
+                      onClick={() => openScenario(scenario)}
+                    >
+                      Open
+                    </Btn>
+                    <Btn
+                      size="small"
+                      color="error"
+                      onClick={() => setToDelete(scenario)}
+                    >
+                      Delete
+                    </Btn>
+                  </Box>
+                </Box>
+              ))}
+            </Box>
+          )}
+        </Panel>
+
+        <Panel
+          title="Save this scenario"
+          subtitle="Save assumptions only; real financial data remains unchanged."
+          action={
+            <Btn
+              variant="contained"
+              disabled={!canSave || save.isPending}
+              onClick={() => setSaveOpen(true)}
+            >
+              Save scenario
+            </Btn>
+          }
+        >
+          <Caption block>
+            Add at least one valid adjustment to enable saving. Saving writes
+            only a scenario and its assumptions.
+          </Caption>
+        </Panel>
+      </Box>
+
+      <Dialog
+        open={saveOpen}
+        onClose={() => !save.isPending && setSaveOpen(false)}
+        fullWidth
+        maxWidth="sm"
+      >
+        <DialogTitle>Save scenario</DialogTitle>
+        <DialogContent sx={{ display: "grid", gap: 2, pt: "8px !important" }}>
+          <TextField
+            autoFocus
+            required
+            fullWidth
+            label="Scenario name"
+            value={scenarioName}
+            onChange={(event) => setScenarioName(event.target.value)}
+            slotProps={{ htmlInput: { maxLength: 100 } }}
+          />
+          <TextField
+            fullWidth
+            multiline
+            minRows={2}
+            label="Description (optional)"
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+            slotProps={{ htmlInput: { maxLength: 500 } }}
+          />
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2.5 }}>
+          <Btn
+            variant="outlined"
+            disabled={save.isPending}
+            onClick={() => setSaveOpen(false)}
+          >
+            Cancel
+          </Btn>
+          <Btn
+            variant="contained"
+            disabled={!canSave || save.isPending}
+            onClick={saveScenario}
+          >
+            {save.isPending ? "Saving…" : "Save"}
+          </Btn>
+        </DialogActions>
+      </Dialog>
 
       <ConfirmDialog
         open={Boolean(toDelete)}
-        onClose={() => setToDelete(null)}
+        onClose={() => !remove.isPending && setToDelete(null)}
         onConfirm={confirmDelete}
         title="Delete this scenario?"
-        description={`"${toDelete?.name}" will be removed. Your real transactions are not affected.`}
-        confirmLabel="Delete"
+        description={`"${toDelete?.name}" will be removed. Your wallet and transaction data are unaffected.`}
+        confirmLabel={remove.isPending ? "Deleting…" : "Delete"}
         confirmColor="error"
       />
-      <Snackbar open={Boolean(toast)} autoHideDuration={3500} onClose={() => setToast(null)}>
-        {toast ? <Alert severity={toast.severity} variant="filled" onClose={() => setToast(null)}>{toast.message}</Alert> : undefined}
+      <Snackbar
+        open={Boolean(toast)}
+        autoHideDuration={3500}
+        onClose={() => setToast(null)}
+      >
+        {toast ? (
+          <Alert
+            severity={toast.severity}
+            variant="filled"
+            onClose={() => setToast(null)}
+          >
+            {toast.message}
+          </Alert>
+        ) : undefined}
       </Snackbar>
     </Stagger>
   );
