@@ -1,5 +1,5 @@
 
-export const COMPLETED_STATUSES = ['completed'];
+export const COMPLETED_STATUSES = ['posted', 'completed'];
 
 // Bangladesh has no daylight saving, so a fixed +6h offset is exact.
 export const TZ_OFFSET_MS = 6 * 60 * 60 * 1000;
@@ -94,9 +94,12 @@ export const isCompleted = (status) =>
 export const TYPE_RULES = {
   expense: 'expense',
   transfer: 'wallets',
+  loan_disbursement: 'ignore',
+  loan_repayment: 'debt_payment',
+  settlement: 'settlement',
   deposit: 'ignore', // top-up: only raises the wallet balance (confirmed)
-  payout: 'ignore', // TODO: confirm meaning (money out to an external account?)
-  payin: 'ignore', // TODO: confirm meaning (money in from an external account?)
+  payout: 'ignore',
+  payin: 'ignore',
 };
 
 
@@ -111,9 +114,12 @@ export function classifyTxn(txn, personalWalletId, userId) {
   const rule = TYPE_RULES[String(txn.type || '').toLowerCase()] || 'ignore';
   if (rule === 'ignore') return { kind: 'ignored', reason: 'type_ignored' };
 
-  if (rule === 'expense') {
+  if (rule === 'expense' || rule === 'debt_payment' || rule === 'settlement') {
     return leaves
-      ? { kind: 'expense', source: 'spend' }
+      ? {
+          kind: 'expense',
+          source: rule === 'debt_payment' ? 'debt_payment' : 'spend',
+        }
       : { kind: 'ignored', reason: 'expense_not_from_personal_wallet' };
   }
 
@@ -127,8 +133,9 @@ export function classifyTxn(txn, personalWalletId, userId) {
   if (leaves) {
     return { kind: 'expense', source: to.departmentId ? 'to_department' : 'transfer_out' };
   }
-  // TODO(loan/funding): a department transfer is assumed to be salary for now.
-  return { kind: 'income', source: from.departmentId ? 'salary' : 'transfer_in' };
+  // Only an employer's department wallet makes an incoming transfer income.
+  if (from.departmentId) return { kind: 'income', source: 'salary' };
+  return { kind: 'ignored', reason: 'transfer_not_from_department' };
 }
 
 /** Turn raw Txn rows into a flat list the aggregator understands. */
@@ -157,6 +164,7 @@ export function totalsFor(classified, month, maxDay = Infinity) {
   const totals = {
     income: 0,
     expense: 0,
+    debtPayment: 0,
     recurringExpense: 0, // part of `expense` that came from recurring payments
     count: 0,
     byCategory: {}, // categoryKey -> paisa
@@ -171,6 +179,7 @@ export function totalsFor(classified, month, maxDay = Infinity) {
         (totals.incomeBySource[t.source] || 0) + t.amount;
     } else {
       totals.expense += t.amount;
+      if (t.source === 'debt_payment') totals.debtPayment += t.amount;
       if (t.recurring) totals.recurringExpense += t.amount;
       totals.byCategory[t.categoryKey] =
         (totals.byCategory[t.categoryKey] || 0) + t.amount;
@@ -327,6 +336,7 @@ export function analyzeMonth({ classified, month, now = new Date() }) {
     expense: t.expense,
     savings: t.income - t.expense,
     savingsRate: savingsRateOf(t.income, t.expense),
+    debtPayment: t.debtPayment,
     hasData: t.count > 0,
   }));
 
@@ -366,7 +376,9 @@ export function analyzeMonth({ classified, month, now = new Date() }) {
       basis: isCurrentMonth ? 'same_period' : 'full_month',
       expense: previousComparable.expense,
       income: previousComparable.income,
+      debtPayment: previousComparable.debtPayment,
       expenseChangePercent: percentChange(current.expense, previousComparable.expense),
+      debtPaymentChangePercent: percentChange(current.debtPayment, previousComparable.debtPayment),
       hasData: previousFull.count > 0,
       fullMonthExpense: previousFull.expense,
       savingsRate: previousSavingsRate,
@@ -379,6 +391,7 @@ export function analyzeMonth({ classified, month, now = new Date() }) {
       deficit: Math.max(-remaining, 0),
       savingsRate, // signed; null when no income
       recurringExpense: current.recurringExpense,
+      debtPayment: current.debtPayment,
       transactionCount: current.count,
       incomeBySource: current.incomeBySource,
     },
@@ -398,12 +411,13 @@ const pct = (n) => `${Math.round(Math.abs(n))}%`;
 /** Every sentence below is produced from the numbers in `a`; nothing is canned data. */
 export function buildInsights(a) {
   const out = [];
-  const add = (id, severity, message) => out.push({ id, severity, message });
+  const add = (id, severity, message, flag = false) =>
+    out.push(flag ? { id, severity, message, flag: true } : { id, severity, message });
   const { summary, previous, history, projection, categories } = a;
   const when = a.isCurrentMonth ? 'this month' : 'in this month';
 
   if (summary.transactionCount === 0) {
-    add('no_data', 'info', `No completed personal transactions were found ${when}.`);
+    add('no_data', 'info', `No posted or completed personal transactions were found ${when}.`);
   }
 
   // 1. Overspending
@@ -416,23 +430,41 @@ export function buildInsights(a) {
   }
 
   // 2. Total expenses vs previous period
-  const periodWord = previous.basis === 'same_period' ? 'the same period last month' : 'last month';
-  if (previous.expense > 0 && previous.expenseChangePercent !== null) {
+  if (previous.expenseChangePercent !== null) {
     const c = previous.expenseChangePercent;
     if (Math.round(Math.abs(c)) === 0) {
-      add('expense_flat', 'info', `Your total expenses are about the same as ${periodWord}.`);
+      add('expense_flat', 'info', 'Your total expenses are about the same as last month.');
     } else if (c > 0) {
-      add('expense_up', 'warning', `Your total expenses are up ${pct(c)} compared to ${periodWord}.`);
+      add('expense_up', 'warning', `Expenses increased ${pct(c)} compared to last month.`, c > 10);
     } else {
-      add('expense_down', 'positive', `Your total expenses are down ${pct(c)} compared to ${periodWord}.`);
+      add('expense_down', 'positive', `Expenses decreased ${pct(c)} compared to last month.`);
     }
+  } else if (summary.expense > 0 && previous.expense === 0) {
+    add('expense_up', 'warning', 'Expenses increased compared to last month.', true);
+  }
+
+  if (previous.debtPaymentChangePercent > 0) {
+    const change = previous.debtPaymentChangePercent;
+    add(
+      'debt_payment_up',
+      'warning',
+      `Debt payments increased ${pct(change)} compared to last month.`,
+      change > 10,
+    );
+  } else if (summary.debtPayment > 0 && previous.debtPayment === 0) {
+    add('debt_payment_up', 'warning', 'Debt payments increased compared to last month.', true);
   }
 
   // 3. Category movements (needs real categories to be meaningful)
   const realCategories = categories.filter((c) => c.key !== UNCATEGORIZED_KEY);
+  // A new category has no finite percentage but is still a material increase.
+  const hasSignificantIncrease = categories.some(
+    (c) => c.change > 0 && (c.changePercent === null || c.changePercent > 10),
+  );
   if (categories.length > 0 && realCategories.length === 0) {
     add('uncategorized', 'info',
-      'Your expenses are not categorized yet, so category-level feedback is not available.');
+      'Your expenses are not categorized yet, so category-level feedback is not available.',
+      hasSignificantIncrease);
   } else {
     const increases = categories.filter((c) => c.change > 0).sort((x, y) => y.change - x.change);
     const decreases = categories.filter((c) => c.change < 0 && c.previousAmount > 0).sort((x, y) => x.change - y.change);
@@ -441,7 +473,8 @@ export function buildInsights(a) {
       add('category_up', 'warning',
         c.changePercent !== null
           ? `${c.name} spending is up ${pct(c.changePercent)}, your biggest increase.`
-          : `${c.name} is a new spending category ${when} (${formatMoney(c.amount)}).`);
+          : `${c.name} is a new spending category ${when} (${formatMoney(c.amount)}).`,
+        hasSignificantIncrease);
     }
     if (decreases.length) {
       const c = decreases[0];
@@ -455,7 +488,7 @@ export function buildInsights(a) {
     const diff = summary.savingsRate - previous.savingsRate;
     if (Math.abs(diff) >= 1) {
       add('savings_rate', diff > 0 ? 'positive' : 'warning',
-        `Your savings rate ${diff > 0 ? 'improved' : 'dropped'} from ${Math.round(previous.savingsRate)}% to ${Math.round(summary.savingsRate)}%.`);
+        `Savings rate ${diff > 0 ? 'improved' : 'dropped'} from ${Math.round(previous.savingsRate)}% to ${Math.round(summary.savingsRate)}%.`);
     }
   } else if (summary.savingsRate !== null && summary.savingsRate > 0 && previous.savingsRate === null) {
     add('saving', 'positive',
