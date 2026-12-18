@@ -15,6 +15,7 @@ export function calculateHealthScore({
   incomePaisa,
   expensePaisa,
   debtPaymentPaisa,
+  debtLoadIncomePaisa = incomePaisa,
   budgetItems,
   activeLoanCount = 0,
   personalWalletBalancePaisa,
@@ -90,11 +91,11 @@ export function calculateHealthScore({
       true,
       'No active loans or debt payments.',
     );
-  } else if (incomePaisa <= 0) {
+  } else if (debtLoadIncomePaisa <= 0) {
     add('debtLoad', 'Debt load', 0, null);
   } else {
     // Debt payments earn full points at 10% of income and none at 40%.
-    const debtRate = (debtPaymentPaisa / incomePaisa) * 100;
+    const debtRate = (debtPaymentPaisa / debtLoadIncomePaisa) * 100;
     const points = clamp(
       ((40 - debtRate) / 30) * COMPONENT_MAX,
       0,

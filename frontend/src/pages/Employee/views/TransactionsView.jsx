@@ -54,6 +54,12 @@ import {
 import { useCreateTransaction } from "../../../api/transaction.api.js";
 import { formatDate } from "../../../utils/format";
 
+const transactionTypeLabels = {
+  loan_disbursement: "Loan disbursement",
+  loan_repayment: "Loan repayment",
+  settlement: "Settlement",
+};
+
 const CATEGORIES = [
   "Travel & Summits",
   "Software & SaaS",
@@ -202,7 +208,7 @@ export function TransactionsView({
       render: (t) => (
         <Chip
           size="small"
-          label={t.type}
+          label={transactionTypeLabels[t.type] ?? t.type ?? "Transaction"}
           variant="outlined"
           sx={{ borderRadius: "8px" }}
         />

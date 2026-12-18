@@ -33,6 +33,13 @@ model User {
   categories               Category[]
   budgets                  Budget[]
   financialHealthSnapshots FinancialHealthSnapshot[]
+  paidSharedExpenses       SharedExpense[] @relation("SharedExpensePayer")
+  creditorIouEntries       IouEntry[]       @relation("IouCreditor")
+  debtorIouEntries         IouEntry[]       @relation("IouDebtor")
+  createdIouEntries        IouEntry[]       @relation("IouEntryCreatedBy")
+  sentIouSettlements       IouSettlement[]  @relation("IouSettlementSender")
+  receivedIouSettlements   IouSettlement[]  @relation("IouSettlementReceiver")
+  loans                    Loan[]
   financialScenarios       FinancialScenario[]
   ledgerEntries            LedgerEntry[]
   importBatches            ImportBatch[]
@@ -125,6 +132,8 @@ model Wallet {
   user       User?          @relation(fields: [userId], references: [id], onDelete: Restrict)
   department Department?    @relation(fields: [departmentId], references: [id], onDelete: Restrict)
   members    WalletMember[]
+  loans      Loan[]         @relation("LoanWallet")
+  loanPayments LoanPayment[]
 
   outgoingTxns Txn[] @relation("TxnSource")
   incomingTxns Txn[] @relation("TxnDestination")
@@ -194,6 +203,8 @@ model Txn {
   destinationWallet Wallet?          @relation("TxnDestination", fields: [destinationWalletId], references: [id], onDelete: Restrict)
   externalAccount   ExternalAccount? @relation(fields: [externalAccountId], references: [id], onDelete: Restrict)
   creator           User             @relation("TxnCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
+  loanPayments      LoanPayment[]
+  iouSettlement     IouSettlement?
 
   @@index([sourceWalletId, occurredAt])
   @@index([destinationWalletId])
@@ -212,6 +223,7 @@ model Category {
 
   user        User?        @relation(fields: [userId], references: [id], onDelete: Cascade)
   budgetItems BudgetItem[]
+  scenarioItems FinancialScenarioItem[]
 
   @@unique([userId, name, type])
   @@index([userId])
@@ -253,6 +265,7 @@ model FinancialScenario {
   userId      String   @map("user_id")
   name        String
   description String?
+  horizonMonths Int      @default(12) @map("horizon_months")
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 
@@ -266,13 +279,17 @@ model FinancialScenario {
 model FinancialScenarioItem {
   id          String   @id @default(uuid())
   scenarioId  String   @map("scenario_id")
-  changeType  String   @map("change_type") // "ADD_EXPENSE" | "REDUCE_EXPENSE" | "ADD_INCOME"
-  category    String? // free-text label for now 
-  amount      Decimal  @db.Decimal(14, 2)
+  changeType  String   @map("change_type")
+  category    String?
+  amount      Decimal? @db.Decimal(14, 2)
+  startMonth  Int?     @map("start_month")
+  percent     Decimal? @db.Decimal(6, 2)
+  categoryId  String?  @map("category_id")
   description String?
   createdAt   DateTime @default(now()) @map("created_at")
 
   scenario FinancialScenario @relation(fields: [scenarioId], references: [id], onDelete: Cascade)
+  categoryRecord Category?         @relation(fields: [categoryId], references: [id], onDelete: SetNull)
 
   @@index([scenarioId])
   @@map("financial_scenario_item")
@@ -296,6 +313,149 @@ model FinancialHealthSnapshot {
 
   @@unique([userId, month])
   @@map("financial_health_snapshot")
+}
+
+model SharedExpense {
+  id          String   @id @default(uuid())
+  paidById    String   @map("paid_by_id")
+  title       String
+  totalAmount Decimal  @map("total_amount") @db.Decimal(14, 2)
+  splitMethod String   @map("split_method")
+  expenseDate DateTime @map("expense_date")
+  note        String?
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  paidBy  User       @relation("SharedExpensePayer", fields: [paidById], references: [id], onDelete: Cascade)
+  entries IouEntry[]
+
+  @@index([paidById, expenseDate])
+  @@map("shared_expense")
+}
+
+model IouEntry {
+  id              String   @id @default(uuid())
+  creditorId      String   @map("creditor_id")
+  debtorId        String   @map("debtor_id")
+  amount          Decimal  @db.Decimal(14, 2)
+  kind            String
+  sharedExpenseId String?  @map("shared_expense_id")
+  description     String?
+  status          String   @default("open")
+  createdBy       String   @map("created_by")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  creditor     User           @relation("IouCreditor", fields: [creditorId], references: [id], onDelete: Cascade)
+  debtor       User           @relation("IouDebtor", fields: [debtorId], references: [id], onDelete: Cascade)
+  creator      User           @relation("IouEntryCreatedBy", fields: [createdBy], references: [id], onDelete: Cascade)
+  sharedExpense SharedExpense? @relation(fields: [sharedExpenseId], references: [id], onDelete: Cascade)
+
+  @@index([creditorId])
+  @@index([debtorId])
+  @@index([sharedExpenseId])
+  @@map("iou_entry")
+}
+
+model IouSettlement {
+  id         String   @id @default(uuid())
+  fromUserId String   @map("from_user_id")
+  toUserId   String   @map("to_user_id")
+  amount     Decimal  @db.Decimal(14, 2)
+  method     String
+  txnId      String?  @unique @map("txn_id")
+  note       String?
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  fromUser User  @relation("IouSettlementSender", fields: [fromUserId], references: [id], onDelete: Cascade)
+  toUser   User  @relation("IouSettlementReceiver", fields: [toUserId], references: [id], onDelete: Cascade)
+  txn      Txn?  @relation(fields: [txnId], references: [id], onDelete: SetNull)
+
+  @@index([fromUserId])
+  @@index([toUserId])
+  @@map("iou_settlement")
+}
+
+model Loan {
+  id                 String   @id @default(uuid())
+  userId             String   @map("user_id")
+  walletId           String?  @map("wallet_id")
+  lenderName         String   @map("lender_name")
+  lenderType         String   @map("lender_type")
+  loanType           String   @map("loan_type")
+  principal          Decimal  @db.Decimal(14, 2)
+  annualInterestRate Decimal  @map("annual_interest_rate") @db.Decimal(6, 3)
+  termMonths         Int      @map("term_months")
+  startDate          DateTime @map("start_date")
+  dueDay             Int      @map("due_day")
+  monthlyPayment     Decimal  @map("monthly_payment") @db.Decimal(14, 2)
+  remainingPrincipal Decimal  @map("remaining_principal") @db.Decimal(14, 2)
+  status             String   @default("active")
+  disbursementTxnId  String?  @map("disbursement_txn_id")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  user         User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  wallet       Wallet?           @relation("LoanWallet", fields: [walletId], references: [id], onDelete: SetNull)
+  installments LoanInstallment[]
+  payments     LoanPayment[]
+  documents    LoanDocument[]
+
+  @@index([userId, status])
+  @@map("loan")
+}
+
+model LoanInstallment {
+  id           String    @id @default(uuid())
+  loanId       String    @map("loan_id")
+  number       Int
+  dueDate      DateTime  @map("due_date")
+  principalDue Decimal   @map("principal_due") @db.Decimal(14, 2)
+  interestDue  Decimal   @map("interest_due") @db.Decimal(14, 2)
+  amountDue    Decimal   @map("amount_due") @db.Decimal(14, 2)
+  amountPaid   Decimal   @default(0) @map("amount_paid") @db.Decimal(14, 2)
+  status       String    @default("pending")
+  paidAt       DateTime? @map("paid_at")
+  paymentTxnId String?   @map("payment_txn_id")
+
+  loan     Loan          @relation(fields: [loanId], references: [id], onDelete: Cascade)
+  payments LoanPayment[]
+
+  @@unique([loanId, number])
+  @@index([loanId, status, dueDate])
+  @@map("loan_installment")
+}
+
+model LoanPayment {
+  id            String   @id @default(uuid())
+  loanId        String   @map("loan_id")
+  installmentId String   @map("installment_id")
+  walletId      String   @map("wallet_id")
+  txnId         String   @unique @map("txn_id")
+  amount        Decimal  @db.Decimal(14, 2)
+  paidAt        DateTime @default(now()) @map("paid_at")
+
+  loan        Loan            @relation(fields: [loanId], references: [id], onDelete: Cascade)
+  installment LoanInstallment @relation(fields: [installmentId], references: [id], onDelete: Cascade)
+  wallet      Wallet          @relation(fields: [walletId], references: [id], onDelete: Restrict)
+  txn         Txn             @relation(fields: [txnId], references: [id], onDelete: Restrict)
+
+  @@unique([installmentId])
+  @@index([loanId, paidAt])
+  @@map("loan_payment")
+}
+
+model LoanDocument {
+  id           String   @id @default(uuid())
+  loanId       String   @map("loan_id")
+  originalName String   @map("original_name")
+  storedPath   String   @map("stored_path")
+  mime         String
+  size         Int
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  loan Loan @relation(fields: [loanId], references: [id], onDelete: Cascade)
+
+  @@index([loanId])
+  @@map("loan_document")
 }
 
 

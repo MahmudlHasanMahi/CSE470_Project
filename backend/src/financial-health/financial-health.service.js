@@ -1,6 +1,7 @@
 import { Injectable, Dependencies, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { WalletsService } from '../wallets/wallets.service';
+import { LoansService } from '../loans/loans.service';
 import {
   COMPLETED_STATUSES,
   HISTORY_MONTHS,
@@ -22,11 +23,12 @@ const taka = fromPaisa;
 const SNAPSHOT_BACKFILL_MONTHS = 5;
 
 @Injectable()
-@Dependencies(PrismaService, WalletsService)
+@Dependencies(PrismaService, WalletsService, LoansService)
 export class FinancialHealthService {
-  constructor(prisma, walletsService) {
+  constructor(prisma, walletsService, loansService) {
     this.prisma = prisma;
     this.walletsService = walletsService;
+    this.loansService = loansService;
   }
 
   /* ───────── Public API used by the controller ───────── */
@@ -41,6 +43,8 @@ export class FinancialHealthService {
       balance,
       classified,
       transactionMonths,
+      activeLoanCount: debt.activeCount,
+      totalDebtRemaining: debt.totalRemaining,
     });
     return {
       month,
@@ -171,15 +175,7 @@ export class FinancialHealthService {
   }
 
   async getDebtSummary(userId) {
-    // TODO(Prompt 3): calculate these values from active loan records when loan models exist.
-    void userId;
-    return {
-      totalRemaining: 0,
-      totalRemainingWithInterest: 0,
-      activeCount: 0,
-      overdueCount: 0,
-      overdueAmount: 0,
-    };
+    return this.loansService.getDebtSummary(userId);
   }
 
   async saveHealthSnapshots({
@@ -188,6 +184,8 @@ export class FinancialHealthService {
     balance,
     classified,
     transactionMonths,
+    activeLoanCount,
+    totalDebtRemaining,
   }) {
     const previousMonths = [];
     for (let offset = SNAPSHOT_BACKFILL_MONTHS; offset >= 1; offset--) {
@@ -219,6 +217,7 @@ export class FinancialHealthService {
         expensePaisa: current.expense,
         debtPaymentPaisa: current.debtPayment,
         budgetItems: budgets.get(key),
+        activeLoanCount,
         personalWalletBalancePaisa: balance,
         previousMonthlyExpenses,
         currentMonthExpensePaisa: current.expense,
@@ -232,7 +231,7 @@ export class FinancialHealthService {
         expenses: taka(current.expense).toFixed(2),
         debtPayments: taka(current.debtPayment).toFixed(2),
         savingsRate: savingsRate === null ? null : savingsRate.toFixed(1),
-        totalDebtRemaining: '0.00',
+        totalDebtRemaining: totalDebtRemaining.toFixed(2),
       };
 
       await this.prisma.financialHealthSnapshot.upsert({
@@ -467,6 +466,7 @@ export class FinancialHealthService {
       'Transfers from department wallets count as salary income; transfers from another person and deposits are not income.',
       'Loan disbursements are ignored, and loan repayments count as debt-payment expenses.',
       'Outgoing settlements count as expenses; incoming settlements are ignored.',
+      'Shared expenses and IOUs are not counted as loans or debt.',
       'Transactions without a category are shown as Uncategorized.',
     ];
   }

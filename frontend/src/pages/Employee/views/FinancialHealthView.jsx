@@ -49,7 +49,7 @@ import {
 
 const CHART_COLORS = ["#7743DB", "#C3ACD0", "#2B2140", "#E0A458", "#4FA095", "#D96C75", "#8D7AA8"];
 const SEVERITY = { positive: "success", warning: "warning", error: "error", info: "info" };
-const SHOW_LOANS_BUTTON = false; // Enable when /employee/loans is registered.
+const SHOW_LOANS_BUTTON = true;
 const grid = (min) => ({
   display: "grid",
   gridTemplateColumns: `repeat(auto-fit, minmax(${min}px, 1fr))`,

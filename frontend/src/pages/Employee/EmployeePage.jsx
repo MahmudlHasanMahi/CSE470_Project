@@ -38,6 +38,12 @@ import { NOW, getScope, makeId, useList } from "./helpers.js";
 import EmployeePageLayout from "./views/EmployeePageLayout.jsx";
 import FinancialHealthView from "./views/FinancialHealthView.jsx";
 import FinancialScenariosView from "./views/FinancialScenariosView.jsx";
+import LoansView from "./views/LoansView.jsx";
+import LoanDetailsView from "./views/LoanDetailsView.jsx";
+import DebtManagementView from "./views/DebtManagementView.jsx";
+import SharedExpensesView from "./views/SharedExpensesView.jsx";
+import { ToastContainer } from "react-toastify";
+import "react-toastify/dist/ReactToastify.css";
 
 
 //ZR
@@ -443,6 +449,16 @@ export default function EmployeePage({ basePath = "/employee" }) {
             path="financial-scenarios"
             element={<FinancialScenariosView />}
           />
+          <Route path="loans" element={<LoansView />} />
+          <Route path="loans/:id" element={<LoanDetailsView />} />
+          <Route
+            path="debt-management"
+            element={<DebtManagementView />}
+          />
+          <Route
+            path="shared-expenses"
+            element={<SharedExpensesView />}
+          />
           <Route path="notifications" element={views["notifications"]} />
           <Route path="profile" element={views["profile"]} />
           <Route path="settings" element={views["settings"]} />
@@ -453,6 +469,7 @@ export default function EmployeePage({ basePath = "/employee" }) {
           <Route path="recurring" element={<RecurringPage />} />
         </Route>
       </Routes>
+      <ToastContainer position="bottom-right" autoClose={3500} />
     </>
   );
 }
