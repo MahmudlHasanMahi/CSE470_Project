@@ -33,4 +33,10 @@ export class LedgerController {
   importCsv(req, body) {
     return this.ledgerService.importCsv(uid(req), body);
   }
+
+  @Post('payments')
+  @Bind(Req(), Body())
+  sendPayment(req, body) {
+    return this.ledgerService.sendPayment(uid(req), body);
+  }
 }

@@ -3,6 +3,7 @@ import {
   Dependencies,
   BadRequestException,
   ForbiddenException,
+  NotFoundException
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -24,8 +25,8 @@ export class LedgerService {
     this.prisma = prisma;
   }
 
-  newReference() {
-        return `TXN-${Date.now()}-${Math.floor(Math.random() * 1e4)}`;
+  newReference(prefix = 'TXN') {
+    return `${prefix}-${Date.now()}-${Math.floor(Math.random() * 1e4)}`;
   }
 
   //Validates one entry. Returns {data} or {error}
@@ -80,6 +81,123 @@ export class LedgerService {
       throw e;
     }
   }
+
+  // Real money movement from the ledger page: a manager or admin pays a salary or a department expense
+  async sendPayment(userId, dto) {
+    await this.assertCanRecord(userId);
+
+    const kind = String(dto.kind || '').toUpperCase();
+    const amount = Number(dto.amount);
+    const paymentMethod = String(dto.paymentMethod || 'WALLET').toUpperCase().replace(/_/g, ' ');
+    const note = String(dto.note || '').trim().slice(0, 200);
+
+    if (!['SALARY', 'DEPARTMENTAL'].includes(kind)) {
+      throw new BadRequestException('Choose salary or department payment');
+    }
+    if (!Number.isFinite(amount) || amount <= 0) {
+      throw new BadRequestException('amount must be a positive number');
+    }
+    if (!METHODS.includes(paymentMethod)) {
+      throw new BadRequestException(`paymentMethod must be one of ${METHODS.join(', ')}`);
+    }
+    if (!dto.categoryId) throw new BadRequestException('Choose an expense category');
+    if (kind === 'SALARY' && !dto.recipientUserId) throw new BadRequestException('Choose an employee');
+
+    const payer = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        name: true,
+        departmentId: true,
+        role: { select: { name: true } },
+        managedDepartment: { select: { id: true } },
+      },
+    });
+    const roleName = String(payer?.role?.name || '').toLowerCase().replace(/[\s-]+/g, '_');
+    const isAdmin = ['org_admin', 'organization_admin', 'admin'].includes(roleName);
+    const departmentId = isAdmin
+      ? String(dto.departmentId || '')
+      : payer?.managedDepartment?.id || payer?.departmentId;
+    if (!departmentId) throw new BadRequestException('Choose a department');
+
+    const department = await this.prisma.department.findUnique({
+      where: { id: departmentId },
+      include: { wallet: true },
+    });
+    if (!department) throw new NotFoundException('Department not found');
+    if (!isAdmin && department.managerId !== userId) {
+      throw new ForbiddenException('You can only pay from your own department wallet');
+    }
+    if (!department.wallet || department.wallet.status !== 'active') {
+      throw new BadRequestException('The department needs an active wallet');
+    }
+
+    const category = await this.prisma.category.findFirst({
+      where: { id: dto.categoryId, type: 'expense', userId: null },
+      select: { id: true },
+    });
+    if (!category) throw new BadRequestException('Choose a valid expense category');
+
+    let employee = null;
+    let recipient = String(dto.recipient || '').trim();
+    if (kind === 'SALARY') {
+      employee = await this.prisma.user.findFirst({
+        where: { id: dto.recipientUserId, status: 'active', departmentId, role: { name: 'employee' } },
+        include: { wallet: true },
+      });
+      if (!employee) throw new BadRequestException('Choose an active employee in this department');
+      if (!employee.wallet || employee.wallet.status !== 'active') {
+        throw new BadRequestException('This employee needs an active wallet to receive money');
+      }
+      recipient = employee.name;
+    } else if (!recipient) {
+      throw new BadRequestException('Enter who or what you are paying');
+    }
+
+    const base = kind === 'SALARY' ? `Salary payment to ${recipient}` : `Department payment to ${recipient}`;
+    const description = note ? `${base} (${note})` : base;
+    const reference = this.newReference('PAY');
+    const when = new Date();
+
+    return this.prisma.$transaction(async (tx) => {
+      const debit = await tx.wallet.updateMany({
+        where: { id: department.wallet.id, status: 'active', balance: { gte: amount } },
+        data: { balance: { decrement: amount } },
+      });
+      if (!debit.count) throw new BadRequestException('Insufficient department wallet balance');
+      if (employee) {
+        await tx.wallet.update({
+          where: { id: employee.wallet.id },
+          data: { balance: { increment: amount } },
+        });
+      }
+
+      await tx.txn.create({
+        data: {
+          reference,
+          type: employee ? 'transfer' : 'expense',
+          categoryId: category.id,
+          amount,
+          status: 'posted',
+          paymentMethod: paymentMethod.replace(/ /g, '_'),
+          sourceWalletId: department.wallet.id,
+          destinationWalletId: employee ? employee.wallet.id : null,
+          description,
+          createdBy: userId,
+          occurredAt: when,
+        },
+      });
+
+      const common = { reference, amount, paymentMethod, status: 'COMPLETED', source: 'TRANSACTION', occurredAt: when };
+      await tx.ledgerEntry.create({ data: { ...common, userId, direction: 'OUT', description } });
+      if (employee) {
+        await tx.ledgerEntry.create({
+          data: { ...common, userId: employee.id, direction: 'IN', description: `Salary from ${payer.name}` },
+        });
+      }
+      return { reference, amount, recipient };
+    });
+  }
+
 
   async assertCanRecord(userId) {
     const user = await this.prisma.user.findUnique({

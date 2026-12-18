@@ -256,6 +256,39 @@ describe('PaymentNotificationService.generate', () => {
     expect(rows.map((row) => row.type)).toEqual(['ENDING']);
     expect(rows[0].message).toContain('ends in 2 days');
   });
+
+  it('does not alert about a payment that falls after the service end date', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-12-17T12:00:00.000Z'));
+    const createMany = jest.fn().mockResolvedValue({ count: 1 });
+    const prisma = {
+      recurringPayment: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: 'prime',
+            userId: 'user-1',
+            name: 'Prime',
+            recipient: 'Prime',
+            amount: 150,
+            status: 'ACTIVE',
+            nextDueDate: new Date('2026-12-19T00:00:00.000Z'),
+            endDate: new Date('2026-12-18T00:00:00.000Z'),
+            reminderDaysBefore: 3,
+            autoPay: true,
+          },
+        ]),
+      },
+      paymentNotification: {
+        createMany,
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      },
+    };
+    const service = new PaymentNotificationService(prisma);
+
+    await service.generate();
+
+    const rows = createMany.mock.calls[0][0].data;
+    expect(rows.map((row) => row.type)).toEqual(['ENDING']);
+  });
 });
 
 describe('PaymentNotificationService.list', () => {

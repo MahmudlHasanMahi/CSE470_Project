@@ -20,6 +20,8 @@ import { RecurringPaymentsModule } from './recurring-payments/recurring-payment.
 
 import { PaymentNotificationModule } from './payment-notification/payment-notification.module';
 
+import { SupportModule } from './support/support.module';
+
 @Module({
   imports: [
     PrismaModule,
@@ -37,6 +39,7 @@ import { PaymentNotificationModule } from './payment-notification/payment-notifi
     LedgerModule,
     RecurringPaymentsModule,
     PaymentNotificationModule,
+    SupportModule,
   ],
   controllers: [HealthController],
 })

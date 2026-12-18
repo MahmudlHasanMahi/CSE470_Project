@@ -91,9 +91,13 @@ export class PaymentNotificationService {
         ...new Set([rp.userId, rp.department?.managerId].filter(Boolean)),
       ];
 
-      // 1. Payment coming up inside the reminder window
+      // 1. Payment coming up inside the reminder window.
+      // Skipped when the next date falls after the service end date (that payment never happens).
+      const paymentWillHappen =
+        !rp.endDate || utcDay(rp.nextDueDate) <= utcDay(rp.endDate);
       if (
         rp.status === 'ACTIVE' &&
+        paymentWillHappen &&
         daysUntilDue >= 0 &&
         daysUntilDue <= rp.reminderDaysBefore
       ) {

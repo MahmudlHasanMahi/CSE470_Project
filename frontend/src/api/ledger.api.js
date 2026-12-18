@@ -29,3 +29,15 @@ export const useImportLedger = () => {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['ledger'] }),
   });
 };
+
+export const useSendLedgerPayment = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body) => api.post('/ledger/payments', body).then((r) => r.data),
+    onSuccess: () => {
+      ['ledger', 'team-ledger', 'wallets', 'transactions', 'budgets', 'recurring-recipients'].forEach(
+        (key) => qc.invalidateQueries({ queryKey: [key] }),
+      );
+    },
+  });
+};

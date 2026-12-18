@@ -66,6 +66,7 @@ import {
   money,
 } from "../mockData.js";
 import { getScope } from "../helpers.js";
+import DueAlertsSummary from "../../Employee/components/DueAlertsSummary.jsx";
 
 // Fixed personal allowance figures shown to the employee role
 const EMPLOYEE = { spent: 112000, cap: 150000, remaining: 38000 };
@@ -401,12 +402,16 @@ function KpiGrid({ scope, d, onNavigate }) {
       sx={{
         display: "grid",
         gap: 2,
-        gridTemplateColumns: { xs: "1fr 1fr", sm: "repeat(4, 1fr)" },
+        gridTemplateColumns: {
+          xs: "repeat(2, minmax(0, 1fr))",
+          md: "repeat(3, minmax(0, 1fr))",
+        },
       }}
     >
       {cards.map((c) => (
         <StatCard key={c.label} {...c} />
       ))}
+      <DueAlertsSummary />
     </Box>
   );
 }

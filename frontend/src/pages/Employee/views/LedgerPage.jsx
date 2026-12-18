@@ -11,6 +11,7 @@ import TrendingUpRounded from "@mui/icons-material/TrendingUpRounded";
 import { StatCard } from "../components/SharedUI.jsx";
 import { useGetMyWallets, useMe } from "../../../api/users.api.js";
 
+import LedgerPaymentForm from "../components/LedgerPaymentForm.jsx";
 
 const METHODS = ['CASH', 'CARD', 'BANK TRANSFER', 'MOBILE BANKING', 'WALLET'];
 const empty = { amount: '', direction: 'OUT', paymentMethod: 'CARD', occurredAt: '', description: '' };
@@ -137,8 +138,9 @@ export default function LedgerPage() {
 
       {canRecord ? (
       <>
+      <LedgerPaymentForm/>
       <Paper sx={{ p: 2, mb: 3 }}>
-        <Typography variant="subtitle1" gutterBottom>Record a transaction</Typography>
+        <Typography variant="subtitle1" gutterBottom>Record a ledger entry (bookkeeping only, no money moves)</Typography>
         <Stack direction="row" spacing={2} flexWrap="wrap" useFlexGap>
           <TextField label="Amount" type="number" value={form.amount} onChange={set('amount')} />
           <TextField select label="Direction" value={form.direction} onChange={set('direction')} sx={{ minWidth: 110 }}>
@@ -169,7 +171,7 @@ export default function LedgerPage() {
       </>
       ) : (
         <Alert severity="info" sx={{ mb: 3 }}>
-          Ledger entries for employee spending are recorded automatically from recurring services. Manual recording and CSV imports are restricted to managers and admins.
+          Your ledger fills automatically from your wallet transactions, recurring payments and salary. Manual recording and CSV import are for managers and admins.
         </Alert>
       )}
 

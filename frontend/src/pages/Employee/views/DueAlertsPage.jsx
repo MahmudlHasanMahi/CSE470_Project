@@ -97,7 +97,7 @@ export default function DueAlertsPage() {
             You’re all caught up
           </Typography>
           <Typography color="text.secondary" sx={{ mt: 0.75, mb: 2 }}>
-            Reminders appear here as payment deadlines approach. Use each reminder’s Check now menu to continue, pause, or cancel the service.
+            Reminders appear here as payment deadlines approach. Use each reminder’s Manage menu to continue, pause, or cancel the service.
           </Typography>
           <Button variant="contained" onClick={() => navigate(`/${basePath}/recurring`)}>
             Manage recurring payments
