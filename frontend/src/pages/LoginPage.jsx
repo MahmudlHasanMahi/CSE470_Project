@@ -1,6 +1,5 @@
 import { useState } from "react";
 import {
-  Alert,
   Box,
   Button,
   CircularProgress,
@@ -118,27 +117,31 @@ export default function LoginPage() {
   const [form, setForm] = useState({ email: "", password: "" });
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
 
   const login = useLogin();
+  const loading = login.isPending;
+  const displayError = error || login.error?.message;
 
-  const handleChange = (e) =>
+  const handleChange = (e) => {
+    setError("");
+    login.reset();
     setForm({ ...form, [e.target.name]: e.target.value });
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
+    login.reset();
 
-    if (!form.email || !form.password) {
-      setError("Please enter your email and password.");
+    if (!form.email.trim()) {
+      setError("Please enter your email address.");
       return;
     }
-    const { email, password } = form;
-    e.preventDefault();
-    login.mutate(
-      { email, password },
-      { onSuccess: () => (window.location.href = "/login/") },
-    );
+    if (!form.password) {
+      setError("Please enter your password.");
+      return;
+    }
+    login.mutate({ email: form.email.trim(), password: form.password });
   };
 
   return (
@@ -187,10 +190,14 @@ export default function LoginPage() {
             Enter your details to sign in to your account.
           </Typography>
 
-          {error && (
-            <Alert severity="error" sx={{ mb: 3, borderRadius: 3 }}>
-              {error}
-            </Alert>
+          {displayError && (
+            <Typography
+              role="alert"
+              aria-live="assertive"
+              sx={{ color: "error.main", fontSize: "0.9rem", mb: 2, mt: -2.5, fontWeight: 500 }}
+            >
+              {displayError}
+            </Typography>
           )}
 
           <Box sx={{ display: "flex", flexDirection: "column", gap: 2.5 }}>

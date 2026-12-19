@@ -14,8 +14,28 @@ import {
   Btn,
 } from "../pages/Employee/components/SharedUI";
 import { money } from "../pages/Employee/mockData";
-const WalletCard = ({ key, w, setSelectedId }) => {
-  const pct = percent(w.spentThisMonth, w.monthlyLimit);
+const WalletCard = ({ index = 0, w, setSelectedId }) => {
+  const canViewWalletLimits = w.canViewWalletLimits ?? !w.membership;
+  const monthlyLimit = w.membership
+    ? w.membership.monthlyLimit
+    : canViewWalletLimits
+      ? w.monthlyLimit
+      : null;
+  const spentThisMonth = Number(
+    (w.membership
+      ? w.memberSpentThisMonth
+      : canViewWalletLimits
+        ? w.spentThisMonth
+        : 0) ?? 0,
+  );
+  const perTxnLimit = w.membership
+    ? w.membership.perTransactionLimit
+    : canViewWalletLimits
+      ? w.perTransactionLimit
+      : null;
+  const pct = monthlyLimit ? percent(spentThisMonth, monthlyLimit) : 0;
+  const meta = [w.department, w.type].filter(Boolean).join(" · ");
+
   return (
     <Panel
       key={w.id}
@@ -59,9 +79,7 @@ const WalletCard = ({ key, w, setSelectedId }) => {
               >
                 {w.name}
               </Typography>
-              <Caption>
-                {w.department} · {w.type}
-              </Caption>
+              <Caption>{meta}</Caption>
             </Box>
           </Box>
           <StatusChip status={w.status} />
@@ -77,17 +95,17 @@ const WalletCard = ({ key, w, setSelectedId }) => {
             {money(w.balance)}
           </Typography>
         </Box>
-        {w.membership && (
+        {monthlyLimit != null && (
           <Meter
             sx={{ mb: 2 }}
             value={pct}
             height={7}
-            delay={0.2 + key * 0.08}
+            delay={0.2 + index * 0.08}
             color={meterColor(pct)}
             left={<Caption>Monthly Spend Allowance</Caption>}
             right={
               <Caption fontWeight={600} color="text.primary">
-                {money(w.spentThisMonth)} / {money(w.monthlyLimit)}
+                {money(spentThisMonth)} / {money(monthlyLimit)}
               </Caption>
             }
           />
@@ -96,9 +114,7 @@ const WalletCard = ({ key, w, setSelectedId }) => {
         <Tile row p={1.25}>
           <Caption>Per-Transaction Limit</Caption>
           <Caption fontWeight={700} color="text.primary">
-            {w.membership
-              ? money(w.membership?.perTransactionLimit)
-              : "No limit"}
+            {perTxnLimit != null ? money(perTxnLimit) : "No limit"}
           </Caption>
         </Tile>
       </Box>
