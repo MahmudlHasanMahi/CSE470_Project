@@ -5,10 +5,14 @@
   "author": "",
   "private": true,
   "license": "UNLICENSED",
+  "prisma": {
+    "seed": "node prisma/seed.js"
+  },
   "scripts": {
     "start:dev": "nodemon -L --watch src --exec node -r @babel/register src/main.js",
     "build": "babel src -d dist",
-    "start": "node dist/main.js"
+    "start": "node dist/main.js",
+    "db:seed": "prisma db seed"
   },
   "dependencies": {
     "@babel/cli": "^8.1.0",
@@ -18,6 +22,7 @@
     "@nestjs/platform-express": "^12.0.1",
     "@prisma/client": "^6.19.3",
     "@simplewebauthn/server": "^14.1.0",
+    "axios": "^1.21.1",
     "bcryptjs": "^3.0.3",
     "cookie-parser": "^1.4.7",
     "jsonwebtoken": "^9.0.3",

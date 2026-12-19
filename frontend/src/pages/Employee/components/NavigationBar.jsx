@@ -13,19 +13,27 @@ import {
   ListItemText,
   Tooltip,
 } from "@mui/material";
+import InsightsRounded from "@mui/icons-material/InsightsRounded";
+import PieChartRounded from "@mui/icons-material/PieChartRounded";
 import NotificationsRounded from "@mui/icons-material/NotificationsRounded";
 import ChevronRightRounded from "@mui/icons-material/ChevronRightRounded";
 import ChevronLeftRounded from "@mui/icons-material/ChevronLeftRounded";
 import FactCheckRounded from "@mui/icons-material/FactCheckRounded";
 import SwapHorizRounded from "@mui/icons-material/SwapHorizRounded";
 import GridViewRounded from "@mui/icons-material/GridViewRounded";
+import ReceiptLongRounded from "@mui/icons-material/ReceiptLongRounded";
+import AutorenewRounded from "@mui/icons-material/AutorenewRounded";
 import SettingsRounded from "@mui/icons-material/SettingsRounded";
+import MonitorHeartRounded from "@mui/icons-material/MonitorHeartRounded";
+import ScienceRounded from "@mui/icons-material/ScienceRounded";
 import PersonRounded from "@mui/icons-material/PersonRounded";
 import LogoutRounded from "@mui/icons-material/LogoutRounded";
+import GroupsRounded from "@mui/icons-material/GroupsRounded";
+import SavingsRounded from "@mui/icons-material/SavingsRounded";
 import { Caption, lineColor } from "./SharedUI.jsx";
 import { motion } from "framer-motion";
-import { useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
+import { useLogout } from "../../../api/auth.api.js";
 const userAvatar = {
   width: 36,
   height: 36,
@@ -33,7 +41,7 @@ const userAvatar = {
   fontSize: 13.5,
   fontWeight: 700,
 };
-const NAV_GROUPS = [
+const EMPLOYEE_NAV_GROUPS = [
   {
     group: "Overview",
     items: [{ id: "dashboard", label: "Dashboard", Icon: GridViewRounded }],
@@ -43,11 +51,84 @@ const NAV_GROUPS = [
     items: [
       { id: "wallets", label: "Wallets", Icon: AccountBalanceWalletRounded },
       { id: "transactions", label: "Transactions", Icon: SwapHorizRounded },
+      { id: "analytics", label: "Spending Analysis", Icon: InsightsRounded },
+      { id: "budgets", label: "Monthly Budgets", Icon: PieChartRounded },
+      { id: "ledger", label: "Ledger", Icon: ReceiptLongRounded },
+      { id: "recurring", label: "Recurring Payments", Icon: AutorenewRounded },
+    ],
+  },
+  {
+    group: "Insights",
+    items: [
+      {
+        id: "financial-health",
+        label: "Financial Health",
+        Icon: MonitorHeartRounded,
+      },
+      {
+        id: "financial-scenarios",
+        label: "Scenario Planning",
+        Icon: ScienceRounded,
+      },
+    ],
+  },
+  {
+    group: "Security & Monitoring",
+    items: [
+      {
+        id: "notifications",
+        label: "Notifications",
+        Icon: NotificationsRounded,
+        badgeKey: "notifications",
+      },
+    ],
+  },
+  {
+    group: "Account",
+    items: [
+      { id: "profile", label: "My Profile", Icon: PersonRounded },
+      { id: "settings", label: "Settings", Icon: SettingsRounded },
+      { id: "logout", label: "Logout", Icon: LogoutRounded },
+    ],
+  },
+];
+
+const MANAGER_NAV_GROUPS = [
+  {
+    group: "Overview",
+    items: [{ id: "dashboard", label: "Dashboard", Icon: GridViewRounded }],
+  },
+  {
+    group: "Financial Management",
+    items: [
+      { id: "wallets", label: "Wallets", Icon: AccountBalanceWalletRounded },
+      { id: "transactions", label: "Transactions", Icon: SwapHorizRounded },
+      { id: "analytics", label: "Spending Analysis", Icon: InsightsRounded },
       {
         id: "approvals",
         label: "Approvals",
         Icon: FactCheckRounded,
         badgeKey: "approvals",
+      },
+      { id: "budgets", label: "Budgets", Icon: PieChartRounded },
+      { id: "ledger", label: "Ledger", Icon: ReceiptLongRounded },
+      { id: "team-ledger", label: "Team Ledger", Icon: GroupsRounded },
+      { id: "recurring", label: "Recurring Payments", Icon: AutorenewRounded },
+      { id: "savings", label: "Savings Goals", Icon: SavingsRounded },
+    ],
+  },
+  {
+    group: "Insights",
+    items: [
+      {
+        id: "financial-health",
+        label: "Financial Health",
+        Icon: MonitorHeartRounded,
+      },
+      {
+        id: "financial-scenarios",
+        label: "Scenario Planning",
+        Icon: ScienceRounded,
       },
     ],
   },
@@ -85,16 +166,23 @@ const NavigationBar = ({
   badges,
   isMobile,
 }) => {
-  const [selectedTab, setSelectedTab] = useState("Dashboard");
   const navigate = useNavigate();
   const location = useLocation();
+  const logout = useLogout();
 
-  const basePath = location.pathname.split("/")[1];
+  const currentTab = location.pathname.split("/")[2] || "dashboard";
+  const basePath = location.pathname.split("/")[1] || "employee";
+  const navGroups =
+    basePath === "manager" ? MANAGER_NAV_GROUPS : EMPLOYEE_NAV_GROUPS;
 
   const handleNav = (id) => {
-    setSelectedTab(id);
+    if (id === "logout") {
+      logout.mutate();
+      return;
+    }
     navigate(`/${basePath}/${id.toLowerCase()}`);
   };
+
   const mini = collapsed;
   return (
     <Box
@@ -159,7 +247,7 @@ const NavigationBar = ({
 
       {/* Sections */}
       <Box sx={{ flex: 1, overflowY: "auto", pr: 0.25 }}>
-        {NAV_GROUPS.map(({ group, items }) => {
+        {navGroups.map(({ group, items }) => {
           return (
             <Box key={group} sx={{ mb: 2 }}>
               {!mini && (
@@ -180,7 +268,7 @@ const NavigationBar = ({
               )}
               <List disablePadding sx={{ display: "grid", gap: 0.4 }}>
                 {items.map(({ id, label, Icon, badgeKey }) => {
-                  const active = selectedTab === id;
+                  const active = currentTab === id;
                   const count = badges[badgeKey] || 0;
                   const icon = <Icon fontSize="small" />;
                   const button = (
