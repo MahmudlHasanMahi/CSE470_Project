@@ -25,7 +25,7 @@ model User {
   department        Department? @relation("DepartmentMembers", fields: [departmentId], references: [id], onDelete: SetNull)
   managedDepartment Department? @relation("DepartmentManager")
 
-  wallet            Wallet?
+  wallets           Wallet[]
   walletMemberships WalletMember[]
 
   createdTxns Txn[] @relation("TxnCreatedBy")
@@ -105,7 +105,7 @@ model Department {
   manager User?  @relation("DepartmentManager", fields: [managerId], references: [id], onDelete: SetNull)
   members User[] @relation("DepartmentMembers")
 
-  wallet Wallet?
+  wallets Wallet[]
 
 
   @@map("department")
@@ -117,8 +117,8 @@ model Wallet {
   id           String   @id @default(uuid())
   name         String
   type         String   @default("Department")
-  userId       String?  @unique @map("user_id")
-  departmentId String?  @unique @map("department_id")
+  userId       String?  @map("user_id")
+  departmentId String?  @map("department_id")
   balance      Decimal  @default(0) @db.Decimal(14, 2)
   currency     String   @default("BDT")
   status       String   @default("active")
@@ -137,6 +137,8 @@ model Wallet {
 
   externalAccounts ExternalAccount[]
 
+  @@index([userId])
+  @@index([departmentId])
   @@map("wallet")
 }
 
