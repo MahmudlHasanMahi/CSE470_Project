@@ -269,28 +269,27 @@ async function main() {
   for (const person of PEOPLE) {
     if (!person.personal) continue;
     const user = users.get(person.key);
-    const wallet = await prisma.wallet.upsert({
-      where: { userId: user.id },
-      update: {
-        name: `${person.name}'s Personal Wallet`,
-        type: 'Personal',
-        balance: person.personal.balance ?? 5000,
-        perTransactionLimit: person.personal.perTransactionLimit ?? null,
-        dailyLimit: person.personal.dailyLimit ?? null,
-        monthlyLimit: person.personal.monthlyLimit ?? null,
-        status: 'active',
-      },
-      create: {
-        name: `${person.name}'s Personal Wallet`,
-        type: 'Personal',
-        userId: user.id,
-        balance: person.personal.balance ?? 5000,
-        perTransactionLimit: person.personal.perTransactionLimit ?? null,
-        dailyLimit: person.personal.dailyLimit ?? null,
-        monthlyLimit: person.personal.monthlyLimit ?? null,
-        status: 'active',
-      },
+    const personalWalletName = `${person.name}'s Personal Wallet`;
+    const personalData = {
+      name: personalWalletName,
+      type: 'Personal',
+      balance: person.personal.balance ?? 5000,
+      perTransactionLimit: person.personal.perTransactionLimit ?? null,
+      dailyLimit: person.personal.dailyLimit ?? null,
+      monthlyLimit: person.personal.monthlyLimit ?? null,
+      status: 'active',
+    };
+    const existingPersonal = await prisma.wallet.findFirst({
+      where: { userId: user.id, type: 'Personal', name: personalWalletName },
     });
+    const wallet = existingPersonal
+      ? await prisma.wallet.update({
+          where: { id: existingPersonal.id },
+          data: personalData,
+        })
+      : await prisma.wallet.create({
+          data: { ...personalData, userId: user.id },
+        });
     personalWallets.set(person.key, wallet);
   }
 
@@ -299,28 +298,30 @@ async function main() {
 
   for (const dept of DEPARTMENTS) {
     const department = departments.get(dept.name);
-    const wallet = await prisma.wallet.upsert({
-      where: { departmentId: department.id },
-      update: {
-        name: dept.wallet.name,
-        type: 'Department',
-        balance: dept.wallet.balance ?? 100000,
-        perTransactionLimit: dept.wallet.perTransactionLimit ?? null,
-        dailyLimit: dept.wallet.dailyLimit ?? null,
-        monthlyLimit: dept.wallet.monthlyLimit ?? null,
-        status: 'active',
-      },
-      create: {
-        name: dept.wallet.name,
-        type: 'Department',
+    const deptData = {
+      name: dept.wallet.name,
+      type: 'Department',
+      balance: dept.wallet.balance ?? 100000,
+      perTransactionLimit: dept.wallet.perTransactionLimit ?? null,
+      dailyLimit: dept.wallet.dailyLimit ?? null,
+      monthlyLimit: dept.wallet.monthlyLimit ?? null,
+      status: 'active',
+    };
+    const existingDept = await prisma.wallet.findFirst({
+      where: {
         departmentId: department.id,
-        balance: dept.wallet.balance ?? 100000,
-        perTransactionLimit: dept.wallet.perTransactionLimit ?? null,
-        dailyLimit: dept.wallet.dailyLimit ?? null,
-        monthlyLimit: dept.wallet.monthlyLimit ?? null,
-        status: 'active',
+        type: 'Department',
+        name: dept.wallet.name,
       },
     });
+    const wallet = existingDept
+      ? await prisma.wallet.update({
+          where: { id: existingDept.id },
+          data: deptData,
+        })
+      : await prisma.wallet.create({
+          data: { ...deptData, departmentId: department.id },
+        });
     deptWallets.set(dept.name, wallet);
   }
 

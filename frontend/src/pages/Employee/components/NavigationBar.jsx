@@ -29,6 +29,9 @@ import ScienceRounded from "@mui/icons-material/ScienceRounded";
 import PersonRounded from "@mui/icons-material/PersonRounded";
 import LogoutRounded from "@mui/icons-material/LogoutRounded";
 import GroupsRounded from "@mui/icons-material/GroupsRounded";
+import CorporateFareRounded from "@mui/icons-material/CorporateFareRounded";
+import AdminPanelSettingsRounded from "@mui/icons-material/AdminPanelSettingsRounded";
+import HistoryRounded from "@mui/icons-material/HistoryRounded";
 import SavingsRounded from "@mui/icons-material/SavingsRounded";
 import { Caption, lineColor } from "./SharedUI.jsx";
 import { motion } from "framer-motion";
@@ -110,11 +113,19 @@ const MANAGER_NAV_GROUPS = [
         Icon: FactCheckRounded,
         badgeKey: "approvals",
       },
-      { id: "budgets", label: "Budgets", Icon: PieChartRounded },
       { id: "ledger", label: "Ledger", Icon: ReceiptLongRounded },
       { id: "team-ledger", label: "Team Ledger", Icon: GroupsRounded },
+      { id: "budgets", label: "Budgets", Icon: PieChartRounded },
       { id: "recurring", label: "Recurring Payments", Icon: AutorenewRounded },
       { id: "savings", label: "Savings Goals", Icon: SavingsRounded },
+    ],
+  },
+  {
+    group: "Organization",
+    items: [
+      { id: "departments", label: "Departments", Icon: CorporateFareRounded },
+      { id: "members", label: "Members & Employees", Icon: GroupsRounded },
+      { id: "roles", label: "Roles & Permissions", Icon: AdminPanelSettingsRounded },
     ],
   },
   {
@@ -135,6 +146,7 @@ const MANAGER_NAV_GROUPS = [
   {
     group: "Security & Monitoring",
     items: [
+      { id: "audit", label: "Audit Logs", Icon: HistoryRounded },
       {
         id: "notifications",
         label: "Notifications",

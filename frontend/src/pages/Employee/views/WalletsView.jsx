@@ -139,6 +139,13 @@ export function WalletsView() {
       >
         {active && (
           <Box sx={{ display: "grid", gap: 2.5 }}>
+            {active.membership?.canSpend === false && (
+              <Alert severity="warning" sx={{ borderRadius: "12px" }}>
+                Your spending access to this wallet has been stopped by your
+                manager. You can still view the wallet, but you cannot spend
+                from it until it is turned back on.
+              </Alert>
+            )}
             <Tile paper radius={12} p={2}>
               <Box
                 sx={{
@@ -222,13 +229,9 @@ export function WalletsView() {
                   p={2}
                   sx={{ display: "grid", gap: 1.25 }}
                 >
-                  <KV label="Wallet per-transaction">
-                    {limitLabel(active.perTransactionLimit)}
-                  </KV>
-                  <KV label="Wallet daily">{limitLabel(active.dailyLimit)}</KV>
-                  <KV label="Wallet monthly">
-                    {limitLabel(active.monthlyLimit)}
-                  </KV>
+                  <Caption>
+                    As the wallet owner, no spending limits apply to you.
+                  </Caption>
                 </Tile>
               )}
 
