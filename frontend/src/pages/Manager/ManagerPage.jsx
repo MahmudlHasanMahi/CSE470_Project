@@ -1,20 +1,15 @@
 import { useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import { Alert, Snackbar } from "@mui/material";
-import { AnimatePresence, motion } from "framer-motion";
-import { NavigationShell } from "./components/NavigationShell.jsx";
-import { ConfirmDialog } from "./components/SharedUI.jsx";
-import { OverviewView } from "./views/OverviewView.jsx";
+import EmployeePageLayout from "../Employee/views/EmployeePageLayout.jsx";
+import Dashboard from "../Employee/views/Dashboard.jsx";
 import { WalletsView } from "./views/WalletsView.jsx";
-import { TransactionsView } from "./views/TransactionsView.jsx";
-import { ApprovalsView } from "./views/ApprovalsView.jsx";
-import {
-  BudgetsView,
-  SavingsView,
-} from "./views/BudgetsRecurringSavings.jsx";
-import LedgerPage from "../Employee/views/LedgerPage.jsx";
-import RecurringPage from "../Employee/views/RecurringPage.jsx";
-import TeamLedgerPage from "./TeamLedgerPage.jsx";
+import { TransactionsView } from "../Employee/views/TransactionsView.jsx";
+import { ExpenseAnalyticsView } from "../Employee/views/ExpenseAnalyticsView.jsx";
+import { IncomeExpenseView } from "../Employee/views/IncomeExpenseView.jsx";
+import { SavingsGoalsView } from "../Employee/views/SavingsGoalsView.jsx";
+import { ReportsForecastView } from "../Employee/views/ReportsForecastView.jsx";
+import { MonthlyBudgetsView } from "../Employee/views/MonthlyBudgetsView.jsx";
 import {
   AuditLogsView,
   DepartmentsView,
@@ -23,26 +18,26 @@ import {
   ProfileSettingsView,
   RolesView,
 } from "./views/OrgSecurityViews.jsx";
+import FinancialHealthView from "../Employee/views/FinancialHealthView.jsx";
+import FinancialScenariosView from "../Employee/views/FinancialScenariosView.jsx";
+import LedgerPage from "../Employee/views/LedgerPage.jsx";
+import RecurringPage from "../Employee/views/RecurringPage.jsx";
+import { TransactionApprovalsView } from "../../components/TransactionApprovalsView.jsx";
+import { BudgetsView } from "./views/BudgetsRecurringSavings.jsx";
+import TeamLedgerPage from "./TeamLedgerPage.jsx";
 import {
   INITIAL_APPROVALS,
   INITIAL_AUDIT_LOGS,
   INITIAL_BIOMETRIC_DEVICES,
   INITIAL_BUDGETS,
   INITIAL_DEPARTMENTS,
-  INITIAL_MEMBERS,
   INITIAL_NOTIFICATIONS,
   INITIAL_RECURRING,
-  INITIAL_SAVINGS,
   INITIAL_TRANSACTIONS,
   INITIAL_WALLETS,
-  ROLES,
-  money,
 } from "./mockData.js";
 import { NOW, getScope, makeId, useList } from "./helpers.js";
 
-const toggle = (key, a, b) => (item) => ({ [key]: item[key] === a ? b : a });
-
-/** A freshly posted transaction; callers only supply what differs. */
 const postedTx = ({ gateway, ...tx }) => ({
   id: makeId("TX", 4822, 150),
   ...NOW,
@@ -60,12 +55,8 @@ const postedTx = ({ gateway, ...tx }) => ({
 });
 
 export default function ManagerPage() {
-  const location = useLocation();
   const navigate = useNavigate();
-  const [roleKey, setRoleKey] = useState("dept_admin");
-  const routeTab = location.pathname.split("/")[2] || "dashboard";
-  const activeTab = routeTab === "dashboard" ? "overview" : routeTab;
-  const [logoutOpen, setLogoutOpen] = useState(false);
+  const [roleKey] = useState("dept_admin");
   const [toast, setToast] = useState({
     open: false,
     message: "",
@@ -77,9 +68,7 @@ export default function ManagerPage() {
   const [approvals, approvalList] = useList(INITIAL_APPROVALS);
   const [transactions, txList] = useList(INITIAL_TRANSACTIONS);
   const [recurring] = useList(INITIAL_RECURRING);
-  const [savings, savingsList] = useList(INITIAL_SAVINGS);
   const [departments, departmentList] = useList(INITIAL_DEPARTMENTS);
-  const [members, memberList] = useList(INITIAL_MEMBERS);
   const [auditLogs, auditList] = useList(INITIAL_AUDIT_LOGS);
   const [notifications, notificationList] = useList(INITIAL_NOTIFICATIONS);
   const [biometricDevices, deviceList] = useList(INITIAL_BIOMETRIC_DEVICES);
@@ -90,6 +79,7 @@ export default function ManagerPage() {
   const notify = (message, severity = "success") =>
     setToast({ open: true, message, severity });
   const closeToast = () => setToast((t) => ({ ...t, open: false }));
+  const navigateToTab = (tab) => navigate(`/manager/${tab}`);
 
   const audit = (action, entity, before, after) =>
     auditList.add({
@@ -105,24 +95,7 @@ export default function ManagerPage() {
       after,
     });
 
-  /* ───── Navigation ───── */
-  const selectTab = (id) =>
-    id === "logout"
-      ? setLogoutOpen(true)
-      : navigate(`/manager/${id === "overview" ? "dashboard" : id}`);
-
-  const changeRole = (next) => {
-    setRoleKey(next);
-    if (!ROLES[next].permissions.includes(activeTab))
-      navigate("/manager/dashboard");
-    notify(
-      `Switched workspace view to ${ROLES[next].label} (${ROLES[next].user.name})`,
-      "info",
-    );
-  };
-
-  /* ───── Approvals ───── */
-  const decideApproval = (id, decision, note = "") => {
+  const decideApproval = (id, decision) => {
     const target = approvals.find((a) => a.id === id);
     if (!target) return;
     const approved = decision === "approved";
@@ -167,7 +140,7 @@ export default function ManagerPage() {
       approved ? "APPROVAL_GRANTED" : "APPROVAL_REJECTED",
       `${target.id} (${target.what})`,
       { status: "pending", amount: target.amount },
-      { status: decision, reviewer: user.name, note: note || undefined },
+      { status: decision, reviewer: user.name },
     );
     notify(
       `${target.id} ${approved ? "approved & disbursed" : "rejected"}.`,
@@ -175,148 +148,18 @@ export default function ManagerPage() {
     );
   };
 
-  /* ───── Wallets ───── */
-  const createWallet = (wallet) => {
-    walletList.add(wallet);
-    audit("WALLET_CREATED", `${wallet.id} (${wallet.name})`, null, {
-      balance: wallet.balance,
-      monthlyLimit: wallet.monthlyLimit,
-    });
-    notify(`Created wallet "${wallet.name}" with ${money(wallet.balance)}.`);
-  };
-
-  const updateWallet = (id, patch) => {
-    const old = wallets.find((w) => w.id === id);
-    walletList.patch(id, patch);
-    audit(
-      "WALLET_UPDATED",
-      `${id} (${old?.name})`,
-      old?.rules,
-      patch.rules || patch,
-    );
-    notify("Wallet configuration updated.");
-  };
-
-  const topUpWallet = (id, amount) => {
-    const old = wallets.find((w) => w.id === id);
-    if (!old || amount <= 0) return;
-    walletList.patch(id, (w) => ({ balance: w.balance + amount }));
-    txList.add(
-      postedTx({
-        desc: `Treasury allocation top-up — ${old.name}`,
-        merchant: "Corporate Central Treasury",
-        wallet: old.name,
-        department: old.department,
-        actor: user.name,
-        type: "Top-Up",
-        amount,
-        receipt: "TR-ALLOC.pdf",
-        gateway: "Internal Ledger Rail",
-      }),
-    );
-    audit(
-      "TREASURY_TOPUP",
-      `${old.id} (${old.name})`,
-      { balance: old.balance },
-      { balance: old.balance + amount },
-    );
-    notify(`Allocated ${money(amount)} to ${old.name}.`);
-  };
-
-  /* ───── Transactions ───── */
-  const retryFailed = (id) => {
-    txList.patch(id, (t) => ({
-      status: "Posted",
-      failureReason: undefined,
-      attempts: [
-        ...(t.attempts || []),
-        {
-          attempt: (t.attempts?.length || 0) + 1,
-          timestamp: NOW.time,
-          gateway: "Manager Policy Override",
-          status: "Succeeded",
-          code: "200 OK",
-        },
-      ],
-    }));
-    audit(
-      "TX_OVERRIDE_RETRIED",
-      id,
-      { status: "Failed" },
-      { status: "Posted" },
-    );
-    notify(`Transaction ${id} overridden and settled.`);
-  };
-
-  const submitExpense = (form) => {
-    const level2 = form.amount > 50000;
-    const request = {
-      id: makeId("APR", 905, 90),
-      requesterId: user.id,
-      who: user.name,
-      role: user.title,
-      department: user.department,
-      wallet: form.wallet,
-      category: form.category,
-      what: form.desc,
-      merchant: form.merchant || "Submitted Vendor",
-      amount: form.amount,
-      submittedAt: "Nov 13, Just now",
-      slaDeadline: "24h remaining",
-      level: level2
-        ? "Level 2 (Controller + Dept Manager)"
-        : "Level 1 (Dept Manager)",
-      currentStep: 1,
-      steps: [
-        { label: `Submitted by ${user.name}`, status: "done", time: NOW.time },
-        { label: "Dept Manager Review", status: "active", time: "Pending" },
-      ],
-      overBudget: false,
-      budgetImpactText: `Allocates ${money(form.amount)} against ${form.category}.`,
-      escalated: false,
-      receiptAttached: true,
-      receiptRef: "UPLOADED-RECEIPT.pdf",
-      notes: form.notes || "Submitted via EkPocket Web Portal.",
-      status: "pending",
-    };
-    approvalList.add(request);
-    notify(`Request ${request.id} submitted to approval queue.`);
-  };
-
-  /* ───── Budgets, recurring, savings ───── */
   const saveBudget = (budget) => {
     budgetList.upsert(budget);
-    audit(
-      "BUDGET_CONFIGURED",
-      `${budget.department} · ${budget.category}`,
-      null,
-      {
-        allocated: budget.allocated,
-        hardStop: budget.hardStop,
-      },
-    );
+    audit("BUDGET_CONFIGURED", `${budget.department} · ${budget.category}`, null, {
+      allocated: budget.allocated,
+      hardStop: budget.hardStop,
+    });
     notify(`Budget policy saved for ${budget.category}.`);
   };
 
-  const allocateSavings = (id, amount) => {
-    savingsList.patch(id, (g) => ({ allocated: g.allocated + amount }));
-    notify(`Allocated ${money(amount)} to savings goal.`);
-  };
-
-  /* ───── Organization & security ───── */
   const createDepartment = (dept) => {
     departmentList.add(dept);
     notify(`Department "${dept.name}" created.`);
-  };
-
-  const inviteMember = (member) => {
-    memberList.add(member);
-    notify(`Invitation sent to ${member.name}.`);
-  };
-
-  const toggleMember = (id) => {
-    memberList.patch(id, toggle("status", "Active", "Suspended"));
-    notify("Member account status updated.");
   };
 
   const registerBiometric = (device) => {
@@ -335,134 +178,110 @@ export default function ManagerPage() {
   const markAllRead = () => notificationList.patchAll({ unread: false });
   const markRead = (id) => notificationList.patch(id, { unread: false });
 
-  const badges = {
-    approvals: scope.byDept(approvals.filter((a) => a.status === "pending"))
-      .length,
-    notifications: notifications.filter((n) => n.unread).length,
-  };
-
-  /* ───── Views ───── */
-  const views = {
-    overview: (
-      <OverviewView
-        {...{
-          roleKey,
-          wallets,
-          budgets,
-          approvals,
-          transactions,
-          recurring,
-          departments,
-        }}
-        onDecideApproval={decideApproval}
-        onNavigate={selectTab}
-        onOpenNewTransfer={() => selectTab("transactions")}
-        onOpenLedger={() => selectTab("ledger")}
-        onExportReport={() =>
-          notify("Exported November financial statement (CSV & PDF).")
-        }
-      />
-    ),
-    wallets: (
-      <WalletsView
-        {...{ roleKey, wallets, transactions }}
-        onCreateWallet={createWallet}
-        onUpdateWallet={updateWallet}
-        onTopUpWallet={topUpWallet}
-      />
-    ),
-    transactions: (
-      <TransactionsView
-        {...{ roleKey, transactions, wallets }}
-        onRetryFailedTransaction={retryFailed}
-        onSubmitExpense={submitExpense}
-      />
-    ),
-    approvals: (
-      <ApprovalsView
-        {...{ roleKey, approvals }}
-        onDecideApproval={decideApproval}
-      />
-    ),
-    budgets: (
-      <BudgetsView {...{ roleKey, budgets }} onSaveBudget={saveBudget} />
-    ),
-    ledger: <LedgerPage />,
-    "team-ledger": <TeamLedgerPage />,
-    recurring: <RecurringPage />,
-    savings: (
-      <SavingsView
-        {...{ roleKey, savings }}
-        onAllocateSavings={allocateSavings}
-      />
-    ),
-    departments: (
-      <DepartmentsView
-        {...{ departments }}
-        onCreateDepartment={createDepartment}
-      />
-    ),
-    members: (
-      <MembersView
-        {...{ roleKey, members }}
-        onInviteMember={inviteMember}
-        onToggleMemberStatus={toggleMember}
-      />
-    ),
-    roles: <RolesView />,
-    audit: <AuditLogsView {...{ roleKey, auditLogs }} />,
-    notifications: (
-      <NotificationsView
-        {...{ notifications }}
-        onMarkAllRead={markAllRead}
-        onMarkRead={markRead}
-        onNavigate={selectTab}
-      />
-    ),
-    profile: (
-      <ProfileSettingsView
-        {...{ roleKey, biometricDevices }}
-        onRegisterBiometric={registerBiometric}
-        onRevokeBiometric={revokeBiometric}
-        onNotifyToast={notify}
-      />
-    ),
-  };
-  views.settings = views.profile;
+  const profileView = (
+    <ProfileSettingsView
+      roleKey={roleKey}
+      biometricDevices={biometricDevices}
+      onRegisterBiometric={registerBiometric}
+      onRevokeBiometric={revokeBiometric}
+      onNotifyToast={notify}
+    />
+  );
 
   return (
-    <NavigationShell
-      {...{ activeTab, roleKey, notifications, badges }}
-      onSelectTab={selectTab}
-      onChangeRole={changeRole}
-      onMarkAllRead={markAllRead}
-      onMarkRead={markRead}
-      searchData={{ wallets, transactions }}
-    >
-      <AnimatePresence mode="wait">
-        <motion.div
-          key={`${roleKey}-${activeTab}`}
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -6 }}
-          transition={{ duration: 0.22 }}
-        >
-          {views[activeTab]}
-        </motion.div>
-      </AnimatePresence>
-
-      <ConfirmDialog
-        open={logoutOpen}
-        onClose={() => setLogoutOpen(false)}
-        onConfirm={() => {
-          setLogoutOpen(false);
-          notify("Session locked. Redirecting to EkPocket sign-in...", "info");
-        }}
-        title="Sign Out of EkPocket?"
-        description="Your active WebAuthn session token will be terminated on this browser."
-        confirmLabel="Sign Out"
-        confirmColor="error"
-      />
+    <>
+      <Routes>
+        <Route path="/manager" element={<EmployeePageLayout />}>
+          <Route
+            index
+            element={<Navigate to="/manager/dashboard" replace />}
+          />
+          <Route
+            path="dashboard"
+            element={
+              <Dashboard
+                roleKey={roleKey}
+                wallets={wallets}
+                budgets={budgets}
+                approvals={approvals}
+                transactions={transactions}
+                recurring={recurring}
+                departments={departments}
+                onDecideApproval={decideApproval}
+                onNavigate={navigateToTab}
+                onOpenNewTransfer={() => navigateToTab("transactions")}
+                onOpenLedger={() => navigateToTab("ledger")}
+                onExportReport={() =>
+                  notify("Exported November financial statement (CSV & PDF).")
+                }
+              />
+            }
+          />
+          <Route
+            path="wallets"
+            element={<WalletsView onNotifyToast={notify} />}
+          />
+          <Route path="transactions" element={<TransactionsView />} />
+          <Route path="income-expense" element={<IncomeExpenseView />} />
+          <Route path="analytics" element={<ExpenseAnalyticsView />} />
+          <Route path="monthly-budgets" element={<MonthlyBudgetsView />} />
+          <Route path="approvals" element={<TransactionApprovalsView />} />
+          <Route
+            path="budgets"
+            element={
+              <BudgetsView
+                roleKey={roleKey}
+                budgets={budgets}
+                onSaveBudget={saveBudget}
+              />
+            }
+          />
+          <Route path="ledger" element={<LedgerPage />} />
+          <Route path="team-ledger" element={<TeamLedgerPage />} />
+          <Route path="recurring" element={<RecurringPage />} />
+          <Route
+            path="departments"
+            element={
+              <DepartmentsView
+                departments={departments}
+                onCreateDepartment={createDepartment}
+              />
+            }
+          />
+          <Route
+            path="members"
+            element={<MembersView onNotifyToast={notify} />}
+          />
+          <Route path="roles" element={<RolesView />} />
+          <Route
+            path="audit"
+            element={<AuditLogsView roleKey={roleKey} auditLogs={auditLogs} />}
+          />
+          <Route path="savings" element={<SavingsGoalsView />} />
+          <Route path="reports" element={<ReportsForecastView />} />
+          <Route
+            path="financial-health"
+            element={<FinancialHealthView />}
+          />
+          <Route
+            path="financial-scenarios"
+            element={<FinancialScenariosView />}
+          />
+          <Route
+            path="notifications"
+            element={
+              <NotificationsView
+                notifications={notifications}
+                onMarkAllRead={markAllRead}
+                onMarkRead={markRead}
+                onNavigate={navigateToTab}
+              />
+            }
+          />
+          <Route path="profile" element={profileView} />
+          <Route path="settings" element={profileView} />
+        </Route>
+      </Routes>
 
       <Snackbar
         open={toast.open}
@@ -479,6 +298,6 @@ export default function ManagerPage() {
           {toast.message}
         </Alert>
       </Snackbar>
-    </NavigationShell>
+    </>
   );
 }

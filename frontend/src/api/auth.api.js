@@ -21,7 +21,12 @@ async function logoutRequest() {
 
 // ---------- hooks ---------- :)
 export function useLogin() {
-  return useMutation({ mutationFn: loginRequest });
+  return useMutation({
+    mutationFn: loginRequest,
+    onSuccess: (data) => {
+      window.location.href = data.redirectTo;
+    },
+  });
 }
 
 export function useLogout() {

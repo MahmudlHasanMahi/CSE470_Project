@@ -1,24 +1,23 @@
-import { useState } from "react";
 import { Outlet } from "react-router-dom";
 import { useLocation } from "react-router-dom";
 import { NavigationShell } from "../components/NavigationShell";
 import { AnimatePresence, motion } from "framer-motion";
+import { useMe } from "../../../api/users.api.js";
+import { useMyApprovals } from "../../../api/transaction.api.js";
 
 const EmployeePageLayout = () => {
-  const [roleKey, setRoleKey] = useState("dept_admin");
+  const roleKey = "dept_admin";
   const { pathname } = useLocation();
   const activeTab = pathname.split("/")[2] || "dashboard";
-  const [logoutOpen, setLogoutOpen] = useState(false);
-  const [toast, setToast] = useState({
-    open: false,
-    message: "",
-    severity: "success",
-  });
-  const badges = {
-    // approvals: scope.byDept(approvals.filter((a) => a.status === "pending"))
-    // .length,
-    // notifications: notifications.filter((n) => n.unread).length,
-  };
+  const { data: me } = useMe();
+  const { data: myApprovals = [] } = useMyApprovals();
+  const pendingApprovals = myApprovals.filter(
+    (a) => a.status === "pending_approval",
+  ).length;
+  const isApprover = me?.role === "manager" || me?.role === "org_admin";
+  const badges = isApprover && pendingApprovals > 0
+    ? { approvals: pendingApprovals }
+    : {};
   return (
     <>
       <NavigationShell

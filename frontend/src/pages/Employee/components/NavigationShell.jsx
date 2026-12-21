@@ -22,8 +22,11 @@ import {
   Tooltip,
   Typography,
 } from "@mui/material";
+import InsightsRounded from "@mui/icons-material/InsightsRounded";
+import PieChartRounded from "@mui/icons-material/PieChartRounded";
 import { alpha } from "@mui/material/styles";
 import { motion } from "framer-motion";
+import { useLocation, useNavigate } from "react-router-dom";
 import GridViewRounded from "@mui/icons-material/GridViewRounded";
 import AccountBalanceWalletRounded from "@mui/icons-material/AccountBalanceWalletRounded";
 import AccountBalanceRounded from "@mui/icons-material/AccountBalanceRounded";
@@ -59,6 +62,8 @@ export const NAV_GROUPS = [
     items: [
       { id: "wallets", label: "Wallets", Icon: AccountBalanceWalletRounded },
       { id: "transactions", label: "Transactions", Icon: SwapHorizRounded },
+      { id: "analytics", label: "Spending Analysis", Icon: InsightsRounded },
+      { id: "budgets", label: "Monthly Budgets", Icon: PieChartRounded },
       {
         id: "approvals",
         label: "Approvals",
@@ -102,6 +107,16 @@ export const NAV_GROUPS = [
 ];
 
 const NAV_ITEMS = NAV_GROUPS.flatMap((g) => g.items);
+
+// Tabs that are routed but not listed in NAV_GROUPS above.
+const EXTRA_LABELS = {
+  "team-ledger": "Team Ledger",
+  savings: "Savings Goals",
+  "income-expense": "Income & Expenses",
+  reports: "Reports & Forecast",
+  "financial-health": "Financial Health",
+  "financial-scenarios": "Scenario Planning",
+};
 
 const iconBox = {
   border: 1,
@@ -267,8 +282,6 @@ export function NavigationShell({
   activeTab,
   onSelectTab,
   roleKey,
-  onChangeRole,
-
   badges,
   children,
 }) {
@@ -278,13 +291,37 @@ export function NavigationShell({
   const [notifAnchor, setNotifAnchor] = useState(null);
   const [profileAnchor, setProfileAnchor] = useState(null);
   const [roleAnchor, setRoleAnchor] = useState(null);
+  const navigate = useNavigate();
+  const location = useLocation();
+  const logout = useLogout();
+  const basePath = location.pathname.split("/")[1] || "employee";
 
-  // const [users, setUsers] = useState(null);
   const { data: user, isLoading, error } = useMe();
 
   const role = ROLES[roleKey] || ROLES.dept_admin;
+  const currentRole =
+    ROLES[
+      user?.role === "manager"
+        ? "dept_admin"
+        : user?.role === "org_admin"
+          ? "org_admin"
+          : "employee"
+    ] || role;
+  const handleSelectTab =
+    onSelectTab ||
+    ((tab) => {
+      if (tab === "logout") {
+        logout.mutate();
+        return;
+      }
+      navigate(`/${basePath}/${tab}`);
+    });
+  // Title follows the URL (/employee/<tab>) so it never shows a stale tab.
+  const currentTab = location.pathname.split("/")[2] || activeTab || "dashboard";
   const activeLabel =
-    NAV_ITEMS.find((i) => i.id === activeTab)?.label || "Dashboard";
+    NAV_ITEMS.find((i) => i.id === currentTab)?.label ||
+    EXTRA_LABELS[currentTab] ||
+    "Dashboard";
   // const unreadCount = notifications.filter((n) => n.unread).length;
 
   // ⌘K / Ctrl+K toggles quick search
@@ -410,7 +447,7 @@ export function NavigationShell({
                 fontSize: 12.5,
               }}
             >
-              Role: {role.label}
+              Role: {currentRole.label}
             </Button>
             <Menu
               anchorEl={roleAnchor}
@@ -418,28 +455,14 @@ export function NavigationShell({
               onClose={() => setRoleAnchor(null)}
               PaperProps={menuPaper({ minWidth: 230 })}
             >
-              <Caption block sx={{ px: 2, py: 0.75 }}>
-                Preview Role-Based Experience
-              </Caption>
-              {Object.values(ROLES).map((r) => (
-                <MenuItem
-                  key={r.key}
-                  selected={r.key === roleKey}
-                  onClick={() => {
-                    onChangeRole(r.key);
-                    setRoleAnchor(null);
-                  }}
-                >
-                  <Box>
-                    <Typography variant="body2" fontWeight={600}>
-                      {r.label}
-                    </Typography>
-                    <Caption>
-                      {r.user.name} · {r.user.department}
-                    </Caption>
-                  </Box>
-                </MenuItem>
-              ))}
+              <MenuItem
+                selected
+                onClick={() => setRoleAnchor(null)}
+              >
+                <Typography variant="body2" fontWeight={600}>
+                  {currentRole.label}
+                </Typography>
+              </MenuItem>
             </Menu>
 
             <IconButton
@@ -481,13 +504,13 @@ export function NavigationShell({
         role={role}
         onMarkAllRead={onMarkAllRead}
         onMarkRead={onMarkRead}
-        onSelectTab={onSelectTab}
+        onSelectTab={handleSelectTab}
       /> */}
       <ProfileMenu
         anchor={profileAnchor}
         onClose={() => setProfileAnchor(null)}
         user={user}
-        onSelectTab={onSelectTab}
+        onSelectTab={handleSelectTab}
       />
     </Box>
   );

@@ -298,13 +298,16 @@ export function StatCard({
 const STATUS_TONES = {
   success: ["Posted", "Succeeded", "Active", "Approved", "Paid", "On Track"],
   primary: ["Ahead"],
-  warning: ["Pending", "Warning", "Awaiting Hold Capture"],
+  warning: ["Pending", "Pending approval", "Warning", "Awaiting Hold Capture"],
   error: ["Failed", "Declined", "Rejected", "Over Budget", "Frozen"],
 };
 
 export function StatusChip({ status = "", size = "small" }) {
-  // API values may be lower-case ("pending", "approved"); they map to the same tones
-  const label = status.charAt(0).toUpperCase() + status.slice(1);
+  // API values may be lower-case ("pending", "approved") or snake_case
+  // ("pending_approval"); both map to the same human labels and tones.
+  const label = status
+    .replace(/_/g, " ")
+    .replace(/^\w/, (c) => c.toUpperCase());
   const color =
     Object.keys(STATUS_TONES).find((tone) =>
       STATUS_TONES[tone].includes(label),
@@ -340,13 +343,13 @@ export function SearchField({
         },
         ...sx,
       }}
-      InputProps={{
+      slotProps={{ input: {
         startAdornment: (
           <InputAdornment position="start">
             <SearchRounded fontSize="small" sx={{ color: "text.secondary" }} />
           </InputAdornment>
         ),
-      }}
+      } }}
     />
   );
 }
@@ -366,7 +369,7 @@ export function DetailDrawer({
       anchor="right"
       open={open}
       onClose={onClose}
-      PaperProps={{
+      slotProps={{ paper: {
         sx: {
           width: { xs: "100%", sm: width },
           bgcolor: "background.default",
@@ -375,7 +378,7 @@ export function DetailDrawer({
           display: "flex",
           flexDirection: "column",
         },
-      }}
+      } }}
     >
       <Box
         sx={{
@@ -428,6 +431,7 @@ export function ConfirmDialog({
   warningText,
   confirmLabel = "Confirm",
   confirmColor = "primary",
+  confirmDisabled = false,
   children,
 }) {
   return (
@@ -436,7 +440,7 @@ export function ConfirmDialog({
       onClose={onClose}
       maxWidth="xs"
       fullWidth
-      PaperProps={{ sx: { ...dialogPaper, border: 1, borderColor: lineColor } }}
+      slotProps={{ paper: { sx: { ...dialogPaper, border: 1, borderColor: lineColor } } }}
     >
       <DialogTitle sx={{ fontWeight: 700 }}>{title}</DialogTitle>
       <DialogContent sx={{ display: "grid", gap: 2 }}>
@@ -456,7 +460,12 @@ export function ConfirmDialog({
         <Btn onClick={onClose} variant="outlined">
           Cancel
         </Btn>
-        <Btn onClick={onConfirm} variant="contained" color={confirmColor}>
+        <Btn
+          onClick={onConfirm}
+          variant="contained"
+          color={confirmColor}
+          disabled={confirmDisabled}
+        >
           {confirmLabel}
         </Btn>
       </DialogActions>
@@ -478,6 +487,7 @@ export function FormDialog({
   onSubmit,
   submitLabel = "Save",
   submitIcon,
+  submitDisabled = false,
   intro,
   children,
 }) {
@@ -488,7 +498,7 @@ export function FormDialog({
       onClose={onClose}
       maxWidth="xs"
       fullWidth
-      PaperProps={{ sx: dialogPaper }}
+      slotProps={{ paper: { sx: dialogPaper } }}
     >
       <DialogTitle fontWeight={700}>{title}</DialogTitle>
       <DialogContent sx={{ display: "grid", gap: 2, pt: "8px !important" }}>
@@ -543,7 +553,12 @@ export function FormDialog({
         <Button onClick={onClose} variant="outlined">
           Cancel
         </Button>
-        <Button onClick={onSubmit} variant="contained" startIcon={submitIcon}>
+        <Button
+          onClick={onSubmit}
+          variant="contained"
+          startIcon={submitIcon}
+          disabled={submitDisabled}
+        >
           {submitLabel}
         </Button>
       </DialogActions>

@@ -3,11 +3,7 @@ services:
     build:
       context: ./frontend
       target: development
-    command: >
-      sh -c "npm install &&
-            npm run build &&
-            npm run dev -- --host 0.0.0.0"
-
+    command: npm run dev -- --host 0.0.0.0
     ports:
       - "5173:5173"
     volumes:
@@ -15,6 +11,8 @@ services:
       - frontend_node_modules:/app/node_modules
     environment:
       API_PROXY_TARGET: http://backend:3000
+      NODE_OPTIONS: --max-old-space-size=256
+    mem_limit: 512m
     depends_on:
       - backend
 
@@ -22,15 +20,12 @@ services:
     build:
       context: ./backend
       target: development
+    tty: true
     command: >
-      sh -c "npm install &&
-            npx prisma generate &&
-            npx prisma migrate deploy &&
-            npx prisma db seed &&
-            npm run start:dev &
-            npx prisma studio --port 5555 --hostname 0.0.0.0 &
-            wait
-            "
+      sh -c "npx prisma generate &&
+             npx prisma migrate deploy &&
+             npx prisma db seed &&
+             npm run start:dev"
     container_name: ekpocket_backend
     ports:
       - "3000:3000"
@@ -40,11 +35,12 @@ services:
       - backend_node_modules:/app/node_modules
       - ./frontend/dist:/app/public:ro
     environment:
-      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@database:5432/ekpocket_db
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@database:5432/ekpocket_db?connection_limit=5
       JWT_SECRET: ekPocket
       WEBAUTHN_RP_ID: localhost
       WEBAUTHN_ORIGIN: http://localhost:5173
-
+      NODE_OPTIONS: --max-old-space-size=384
+    mem_limit: 768m
     depends_on:
       database:
         condition: service_healthy
@@ -53,6 +49,13 @@ services:
     image: postgres:17
     container_name: ekpocket_db
     restart: unless-stopped
+    command: >
+      postgres
+      -c shared_buffers=64MB
+      -c max_connections=20
+      -c work_mem=4MB
+      -c maintenance_work_mem=32MB
+      -c effective_cache_size=128MB
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -61,6 +64,7 @@ services:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    mem_limit: 256m
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d ekpocket_db"]
       interval: 5s
