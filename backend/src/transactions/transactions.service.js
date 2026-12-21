@@ -755,16 +755,14 @@ export class TransactionsService {
     const { start: windowStart } = monthRangeDhaka(sixMonthsAgo);
     const { end: windowEnd } = monthRangeDhaka(month);
 
-    const myWallet = {
-      OR: [{ userId }, { members: { some: { userId, status: 'active' } } }],
-    };
-
+    // Only the user's own spending, so totals match Income & Expenses and
+    // Reports. Spending by others from a shared wallet is not counted.
     const txns = await this.prisma.txn.findMany({
       where: {
         status: 'posted',
         type: { in: ['expense', 'payout'] },
         occurredAt: { gte: windowStart, lt: windowEnd },
-        OR: [{ createdBy: userId }, { sourceWallet: myWallet }],
+        createdBy: userId,
       },
       include: {
         category: { select: { id: true, name: true, color: true } },
