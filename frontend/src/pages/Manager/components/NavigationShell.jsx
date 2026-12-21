@@ -27,22 +27,30 @@ import ChevronRightRounded from "@mui/icons-material/ChevronRightRounded";
 import SearchRounded from "@mui/icons-material/SearchRounded";
 import FingerprintRounded from "@mui/icons-material/FingerprintRounded";
 import SwapVertRounded from "@mui/icons-material/SwapVertRounded";
+import PaymentsRounded from "@mui/icons-material/PaymentsRounded";
+import AssessmentRounded from "@mui/icons-material/AssessmentRounded";
+import InsightsRounded from "@mui/icons-material/InsightsRounded";
+import DonutSmallRounded from "@mui/icons-material/DonutSmallRounded";
 import { Caption, lineColor } from "./SharedUI.jsx";
 import { ROLES, money } from "../mockData.js";
 
-export const NAV_GROUPS = [
+const NAV_GROUPS = [
   { group: "Overview", items: [{ id: "overview", label: "Dashboard", Icon: GridViewRounded }] },
   {
     group: "Financial Management",
     items: [
       { id: "wallets", label: "Wallets", Icon: AccountBalanceWalletRounded },
       { id: "transactions", label: "Transactions", Icon: SwapHorizRounded },
+      { id: "income-expense", label: "Income & Expenses", Icon: PaymentsRounded },
+      { id: "analytics", label: "Spending Analysis", Icon: InsightsRounded },
+      { id: "monthly-budgets", label: "My Monthly Budgets", Icon: DonutSmallRounded },
       { id: "approvals", label: "Approvals", Icon: FactCheckRounded, badgeKey: "approvals" },
       { id: "ledger", label: "Ledger", Icon: ReceiptLongRounded },
       { id: "team-ledger", label: "Team Ledger", Icon: GroupsRounded },
       { id: "budgets", label: "Budgets", Icon: PieChartRounded },
       { id: "recurring", label: "Recurring Payments", Icon: AutorenewRounded },
       { id: "savings", label: "Savings Goals", Icon: SavingsRounded },
+      { id: "reports", label: "Reports & Forecast", Icon: AssessmentRounded },
     ],
   },
   {

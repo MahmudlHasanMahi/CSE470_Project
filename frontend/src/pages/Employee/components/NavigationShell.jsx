@@ -94,6 +94,16 @@ export const NAV_GROUPS = [
 
 const NAV_ITEMS = NAV_GROUPS.flatMap((g) => g.items);
 
+// Tabs that are routed but not listed in NAV_GROUPS above.
+const EXTRA_LABELS = {
+  "team-ledger": "Team Ledger",
+  savings: "Savings Goals",
+  "income-expense": "Income & Expenses",
+  reports: "Reports & Forecast",
+  "financial-health": "Financial Health",
+  "financial-scenarios": "Scenario Planning",
+};
+
 const iconBox = {
   border: 1,
   borderColor: lineColor,
@@ -292,13 +302,12 @@ export function NavigationShell({
       }
       navigate(`/${basePath}/${tab}`);
     });
+  // Title follows the URL (/employee/<tab>) so it never shows a stale tab.
+  const currentTab = location.pathname.split("/")[2] || activeTab || "dashboard";
   const activeLabel =
-    NAV_ITEMS.find((i) => i.id === activeTab)?.label ||
-    (activeTab === "team-ledger"
-      ? "Team Ledger"
-      : activeTab === "savings"
-        ? "Savings Goals"
-        : "Dashboard");
+    NAV_ITEMS.find((i) => i.id === currentTab)?.label ||
+    EXTRA_LABELS[currentTab] ||
+    "Dashboard";
   // const unreadCount = notifications.filter((n) => n.unread).length;
 
   // ⌘K / Ctrl+K toggles quick search

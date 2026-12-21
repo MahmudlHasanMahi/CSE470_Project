@@ -8,13 +8,15 @@ import { OverviewView } from "./views/OverviewView.jsx";
 import { WalletsView } from "./views/WalletsView.jsx";
 import { TransactionsView } from "./views/TransactionsView.jsx";
 import { ApprovalsView } from "./views/ApprovalsView.jsx";
-import {
-  BudgetsView,
-  SavingsView,
-} from "./views/BudgetsRecurringSavings.jsx";
+import { BudgetsView } from "./views/BudgetsRecurringSavings.jsx";
 import LedgerPage from "../Employee/views/LedgerPage.jsx";
 import RecurringPage from "../Employee/views/RecurringPage.jsx";
 import TeamLedgerPage from "./TeamLedgerPage.jsx";
+import { IncomeExpenseView } from "../Employee/views/IncomeExpenseView.jsx";
+import { SavingsGoalsView } from "../Employee/views/SavingsGoalsView.jsx";
+import { ReportsForecastView } from "../Employee/views/ReportsForecastView.jsx";
+import { ExpenseAnalyticsView } from "../Employee/views/ExpenseAnalyticsView.jsx";
+import { MonthlyBudgetsView } from "../Employee/views/MonthlyBudgetsView.jsx";
 import {
   AuditLogsView,
   DepartmentsView,
@@ -32,7 +34,6 @@ import {
   INITIAL_MEMBERS,
   INITIAL_NOTIFICATIONS,
   INITIAL_RECURRING,
-  INITIAL_SAVINGS,
   INITIAL_TRANSACTIONS,
   INITIAL_WALLETS,
   ROLES,
@@ -77,7 +78,6 @@ export default function ManagerPage() {
   const [approvals, approvalList] = useList(INITIAL_APPROVALS);
   const [transactions, txList] = useList(INITIAL_TRANSACTIONS);
   const [recurring] = useList(INITIAL_RECURRING);
-  const [savings, savingsList] = useList(INITIAL_SAVINGS);
   const [departments, departmentList] = useList(INITIAL_DEPARTMENTS);
   const [members, memberList] = useList(INITIAL_MEMBERS);
   const [auditLogs, auditList] = useList(INITIAL_AUDIT_LOGS);
@@ -298,11 +298,6 @@ export default function ManagerPage() {
     notify(`Budget policy saved for ${budget.category}.`);
   };
 
-  const allocateSavings = (id, amount) => {
-    savingsList.patch(id, (g) => ({ allocated: g.allocated + amount }));
-    notify(`Allocated ${money(amount)} to savings goal.`);
-  };
-
   /* ───── Organization & security ───── */
   const createDepartment = (dept) => {
     departmentList.add(dept);
@@ -387,15 +382,15 @@ export default function ManagerPage() {
     budgets: (
       <BudgetsView {...{ roleKey, budgets }} onSaveBudget={saveBudget} />
     ),
+    "income-expense": <IncomeExpenseView />,
+    // Personal spending analysis and monthly budgets (same real pages as the employee app)
+    analytics: <ExpenseAnalyticsView />,
+    "monthly-budgets": <MonthlyBudgetsView />,
     ledger: <LedgerPage />,
     "team-ledger": <TeamLedgerPage />,
     recurring: <RecurringPage />,
-    savings: (
-      <SavingsView
-        {...{ roleKey, savings }}
-        onAllocateSavings={allocateSavings}
-      />
-    ),
+    savings: <SavingsGoalsView />,
+    reports: <ReportsForecastView />,
     departments: (
       <DepartmentsView
         {...{ departments }}
