@@ -23,7 +23,7 @@ export function describeFilters(filters, categories = []) {
   if (filters.categoryId) {
     const name =
       filters.categoryId === "none"
-        ? "Uncategorized"
+        ? "Others"
         : categories.find((category) => category.id === filters.categoryId)?.name || "selected category";
     lines.push(`Category: ${name}`);
   }

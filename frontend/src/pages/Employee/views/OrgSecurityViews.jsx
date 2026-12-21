@@ -14,6 +14,11 @@ import {
 } from "../components/SharedUI.jsx";
 import { getScope, makeId } from "../helpers.js";
 import { PERMISSION_MATRIX, money } from "../mockData.js";
+import {
+  useIouSettlementNotifications,
+  useMarkAllIouSettlementNotificationsRead,
+  useMarkIouSettlementNotificationRead,
+} from "../../../api/shared-expenses.api.js";
 
 const ROLE_LABELS = { org_admin: "Org Admin", dept_admin: "Dept Manager", employee: "Employee" };
 
@@ -297,14 +302,56 @@ export function AuditLogsView({ roleKey, auditLogs }) {
 
 /* ───────── Notifications ───────── */
 export function NotificationsView({ notifications, onMarkAllRead, onMarkRead, onNavigate }) {
+  const {
+    data: iouNotifications = [],
+    isError: iouNotificationsError,
+    error: iouNotificationsLoadError,
+  } = useIouSettlementNotifications();
+  const markAllIouNotificationsRead =
+    useMarkAllIouSettlementNotificationsRead();
+  const markIouNotificationRead = useMarkIouSettlementNotificationRead();
+
   return (
     <Stagger>
       <Panel
         title="Notification & Alert Center"
-        subtitle="Approval escalations, failed payment alerts, and budget threshold warnings"
-        action={<Btn size="small" variant="outlined" onClick={onMarkAllRead}>Mark All Read</Btn>}
+        subtitle="Approval alerts, budget warnings, and IOU wallet payments"
+        action={
+          <Btn
+            size="small"
+            variant="outlined"
+            disabled={markAllIouNotificationsRead.isPending}
+            onClick={() => {
+              onMarkAllRead();
+              markAllIouNotificationsRead.mutate();
+            }}
+          >
+            Mark All Read
+          </Btn>
+        }
       >
         <Box sx={{ display: "grid", gap: 1.5 }}>
+          {iouNotificationsError && (
+            <Alert severity="error">
+              Could not load IOU notifications:{" "}
+              {iouNotificationsLoadError?.response?.data?.message ||
+                iouNotificationsLoadError?.message}
+            </Alert>
+          )}
+          {markAllIouNotificationsRead.isError && (
+            <Alert severity="error">
+              Could not mark IOU notifications as read:{" "}
+              {markAllIouNotificationsRead.error?.response?.data?.message ||
+                markAllIouNotificationsRead.error?.message}
+            </Alert>
+          )}
+          {markIouNotificationRead.isError && (
+            <Alert severity="error">
+              Could not mark the IOU notification as read:{" "}
+              {markIouNotificationRead.error?.response?.data?.message ||
+                markIouNotificationRead.error?.message}
+            </Alert>
+          )}
           {notifications.map((n) => (
             <Tile
               row
@@ -327,6 +374,48 @@ export function NotificationsView({ notifications, onMarkAllRead, onMarkRead, on
               <Caption sx={{ flexShrink: 0 }}>{n.time}</Caption>
             </Tile>
           ))}
+          {iouNotifications.map((notification) => (
+            <Tile
+              row
+              key={notification.id}
+              radius={12}
+              p={2}
+              sx={{
+                gap: 2,
+                cursor: "pointer",
+                ...(!notification.isRead && { borderColor: "primary.main" }),
+              }}
+              onClick={() =>
+                markIouNotificationRead.mutate(notification.id)
+              }
+            >
+              <Box>
+                <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+                  <Chip size="small" label="IOU payment" color="success" />
+                  <Typography variant="body2" fontWeight={700}>
+                    Wallet payment received
+                  </Typography>
+                </Box>
+                <Typography
+                  variant="body2"
+                  color="text.secondary"
+                  sx={{ mt: 0.5 }}
+                >
+                  {notification.settlement.fromUser.name} paid you{" "}
+                  {money(Number(notification.settlement.amount))} toward an IOU
+                  using their wallet.
+                </Typography>
+              </Box>
+              <Caption sx={{ flexShrink: 0 }}>
+                {new Date(notification.createdAt).toLocaleString()}
+              </Caption>
+            </Tile>
+          ))}
+          {notifications.length === 0 && iouNotifications.length === 0 && (
+            <Typography color="text.secondary">
+              You’re all caught up.
+            </Typography>
+          )}
         </Box>
       </Panel>
     </Stagger>

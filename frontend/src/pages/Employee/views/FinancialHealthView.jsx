@@ -38,6 +38,7 @@ import {
   useFinancialDashboard,
   useScoreHistory,
 } from "../../../api/financial-health.api.js";
+import { useExpenseAnalytics } from "../../../api/transaction.api.js";
 import {
   apiErrorMessage,
   currentMonthKey,
@@ -57,6 +58,24 @@ const grid = (min) => ({
 });
 
 const moneyTick = (v) => (Math.abs(v) >= 1000 ? `${Math.round(v / 1000)}k` : v);
+const UNCATEGORIZED_KEY = "uncategorized";
+const UNCATEGORIZED_COLOR = "#9e9e9e";
+
+const summarizeCategories = (categories) => {
+  const expenses = categories.filter((category) => category.amount > 0);
+  const named = expenses
+    .filter((category) => category.key !== UNCATEGORIZED_KEY)
+    .sort((a, b) => b.amount - a.amount);
+  const uncategorized = expenses.find(
+    (category) => category.key === UNCATEGORIZED_KEY,
+  );
+  return [
+    ...named,
+    ...(uncategorized
+      ? [{ ...uncategorized, color: UNCATEGORIZED_COLOR }]
+      : []),
+  ];
+};
 
 export default function FinancialHealthView() {
   const navigate = useNavigate();
@@ -64,6 +83,7 @@ export default function FinancialHealthView() {
   const [showNotes, setShowNotes] = useState(false);
   const { data, isLoading, error, refetch, isFetching } = useFinancialDashboard(month);
   const scoreHistoryQuery = useScoreHistory(6);
+  const expenseAnalyticsQuery = useExpenseAnalytics(month);
 
   if (isLoading) {
     return (
@@ -86,7 +106,47 @@ export default function FinancialHealthView() {
 
   const { summary, comparison, history, projection, wallets } = data;
   const personal = wallets.personal;
-  const hasExpenses = data.categoryBreakdown.some((c) => c.amount > 0);
+  const spendingCategories = (expenseAnalyticsQuery.data?.categories || []).map(
+    (category) => ({
+      key: category.categoryId || UNCATEGORIZED_KEY,
+      categoryId: category.categoryId,
+      name: category.name,
+      color: category.color,
+      amount: category.amount,
+      previousAmount: category.previousAmount,
+      change: category.amount - category.previousAmount,
+      changePercent: category.momChangePct,
+      shareOfExpenses: category.sharePct,
+    }),
+  );
+  const categorySummary = summarizeCategories(spendingCategories);
+  const hasExpenses = categorySummary.length > 0;
+  const isCategoryLoading =
+    expenseAnalyticsQuery.isPending || expenseAnalyticsQuery.isPlaceholderData;
+  const spendingTotal = expenseAnalyticsQuery.data?.totalSpent || 0;
+  const uncategorizedAmount =
+    spendingCategories.find((category) => category.key === UNCATEGORIZED_KEY)
+      ?.amount || 0;
+  const showUncategorizedInsight =
+    !isCategoryLoading &&
+    !expenseAnalyticsQuery.error &&
+    spendingTotal > 0 &&
+    uncategorizedAmount * 100 > spendingTotal * 20;
+  const financialInsights = data.insights
+    .filter((insight) => insight.id !== "uncategorized")
+    .concat(
+      showUncategorizedInsight
+        ? [
+            {
+              id: "uncategorized",
+              severity: "info",
+              message:
+                "More than 20% of your expenses fall under Others; adding categories will make your spending insights clearer.",
+              flag: false,
+            },
+          ]
+        : [],
+    );
   const health = data.health;
   const healthScore =
     health?.score !== null &&
@@ -119,9 +179,11 @@ export default function FinancialHealthView() {
     ...r,
     label: monthLabel(r.month, true),
   }));
-  const pieData = data.categoryBreakdown
-    .filter((c) => c.amount > 0)
-    .map((c) => ({ name: c.name, value: c.amount }));
+  const categoryPieData = categorySummary.map((category) => ({
+    name: category.name,
+    value: category.amount,
+    color: category.color,
+  }));
 
   const changeText = (n) =>
     n === null ? "—" : `${n > 0 ? "+" : ""}${n.toFixed(1)}%`;
@@ -146,7 +208,7 @@ export default function FinancialHealthView() {
         <Box>
           <Typography variant="h5">Financial Health</Typography>
           <Caption block>
-            Based on your completed personal wallet transactions
+            Personal-wallet activity and manual income/expense entries
             {isFetching && " · refreshing…"}
           </Caption>
         </Box>
@@ -173,23 +235,24 @@ export default function FinancialHealthView() {
       </Box>
 
       {!personal && (
-        <EmptyState
-          title="No personal wallet found"
-          description="Your financial health appears here once a personal wallet exists for your account."
-        />
+        <Alert severity="info" sx={{ mb: 3, borderRadius: "12px" }}>
+          No personal wallet was found. Eligible manual cash income and expenses
+          are still included below.
+        </Alert>
       )}
 
-      {personal && (
-        <Box sx={{ display: "grid", gap: 3 }}>
+      <Box sx={{ display: "grid", gap: 3 }}>
           {/* Summary cards */}
           <Box sx={grid(220)}>
-            <StatCard
-              label="Personal wallet balance"
-              value={personal.balance}
-              format={formatTaka}
-              icon={<AccountBalanceWalletRounded fontSize="small" />}
-              note={`${personal.name} · current balance, not savings`}
-            />
+            {personal && (
+              <StatCard
+                label="Personal wallet balance"
+                value={personal.balance}
+                format={formatTaka}
+                icon={<AccountBalanceWalletRounded fontSize="small" />}
+                note={`${personal.name} · current balance, not savings`}
+              />
+            )}
             <StatCard
               label="Income"
               value={summary.income}
@@ -529,11 +592,11 @@ export default function FinancialHealthView() {
             )}
 
             <Panel title="Financial feedback" subtitle="Generated from your actual records">
-              {data.insights.length === 0 ? (
+              {financialInsights.length === 0 ? (
                 <Caption>No feedback yet for this month.</Caption>
               ) : (
                 <Box sx={{ display: "grid", gap: 1 }}>
-                  {data.insights.map((i) => (
+                  {financialInsights.map((i) => (
                     <Alert
                       key={i.id}
                       severity={SEVERITY[i.severity] || "info"}
@@ -553,18 +616,37 @@ export default function FinancialHealthView() {
 
           {/* Category breakdown */}
           <Box sx={{ ...grid(360), alignItems: "start" }}>
-            <Panel title="Where your money went" subtitle={monthLabel(data.month)}>
-              {!hasExpenses ? (
+            <Panel
+              title="Where your money went"
+              subtitle={`${monthLabel(data.month)} · Posted expenses by category`}
+            >
+              {isCategoryLoading ? (
+                <Caption>Loading category spending…</Caption>
+              ) : expenseAnalyticsQuery.error ? (
+                <Alert
+                  severity="error"
+                  action={<Button onClick={() => expenseAnalyticsQuery.refetch()}>Retry</Button>}
+                  sx={{ borderRadius: "12px" }}
+                >
+                  {apiErrorMessage(
+                    expenseAnalyticsQuery.error,
+                    "Could not load spending categories.",
+                  )}
+                </Alert>
+              ) : !hasExpenses ? (
                 <EmptyState
                   title="No expenses this month"
-                  description="Completed payments from your personal wallet will appear here."
+                  description="Wallet payments and manual cash expenses will appear here."
                 />
               ) : (
                 <ResponsiveContainer width="100%" height={260}>
                   <PieChart>
-                    <Pie data={pieData} dataKey="value" nameKey="name" innerRadius={60} outerRadius={100} paddingAngle={2}>
-                      {pieData.map((_, i) => (
-                        <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />
+                    <Pie data={categoryPieData} dataKey="value" nameKey="name" innerRadius={60} outerRadius={100} paddingAngle={2}>
+                      {categoryPieData.map((category, i) => (
+                        <Cell
+                          key={category.name}
+                          fill={category.color || CHART_COLORS[i % CHART_COLORS.length]}
+                        />
                       ))}
                     </Pie>
                     <ChartTooltip formatter={(v) => formatTaka(v)} />
@@ -575,17 +657,43 @@ export default function FinancialHealthView() {
             </Panel>
 
             <Panel title="Category summary" subtitle="Share of expenses and change vs the comparison period">
-              {!hasExpenses ? (
+              {isCategoryLoading ? (
+                <Caption>Loading category spending…</Caption>
+              ) : expenseAnalyticsQuery.error ? (
+                <Alert
+                  severity="error"
+                  action={<Button onClick={() => expenseAnalyticsQuery.refetch()}>Retry</Button>}
+                  sx={{ borderRadius: "12px" }}
+                >
+                  {apiErrorMessage(
+                    expenseAnalyticsQuery.error,
+                    "Could not load spending categories.",
+                  )}
+                </Alert>
+              ) : !hasExpenses ? (
                 <Caption>Nothing to show yet.</Caption>
               ) : (
                 <Box sx={{ display: "grid", gap: 1.75 }}>
-                  {data.categoryBreakdown
-                    .filter((c) => c.amount > 0)
+                  {categorySummary
                     .map((c) => (
                       <Meter
                         key={c.key}
                         value={c.shareOfExpenses}
-                        left={<Typography variant="body2" fontWeight={600}>{c.name}</Typography>}
+                        left={
+                          <Box sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
+                            <Box
+                              aria-hidden="true"
+                              sx={{
+                                width: 9,
+                                height: 9,
+                                borderRadius: "50%",
+                                bgcolor: c.color || CHART_COLORS[0],
+                                flexShrink: 0,
+                              }}
+                            />
+                            <Typography variant="body2" fontWeight={600}>{c.name}</Typography>
+                          </Box>
+                        }
                         right={
                           <Caption>
                             {formatTaka(c.amount)} · {formatPercent(c.shareOfExpenses)}
@@ -596,8 +704,18 @@ export default function FinancialHealthView() {
                     ))}
                 </Box>
               )}
+              <Btn
+                size="small"
+                variant="text"
+                onClick={() => navigate("/employee/analytics")}
+              >
+                View detailed Spending Analysis →
+              </Btn>
             </Panel>
           </Box>
+          <Caption block>
+            Debt payments and outgoing settlements are included in total expenses; the category breakdown matches Spending Analysis.
+          </Caption>
 
           {/* Historical charts */}
           <Box sx={{ ...grid(360), alignItems: "start" }}>
@@ -636,7 +754,13 @@ export default function FinancialHealthView() {
                   <ChartTooltip formatter={(v) => formatTaka(v)} />
                   <Legend />
                   {data.trends.categoryTrend.categories.map((c, i) => (
-                    <Bar key={c.key} dataKey={c.key} name={c.name} stackId="spend" fill={CHART_COLORS[i % CHART_COLORS.length]} />
+                    <Bar
+                      key={c.key}
+                      dataKey={c.key}
+                      name={c.name}
+                      stackId="spend"
+                      fill={c.color || CHART_COLORS[i % CHART_COLORS.length]}
+                    />
                   ))}
                 </BarChart>
               </ResponsiveContainer>
@@ -684,7 +808,7 @@ export default function FinancialHealthView() {
           {wallets.departmental.length > 0 && (
             <Panel
               title="Department & shared wallets"
-              subtitle="Organisational money. Not included in any personal figure above."
+              subtitle="Balances are shown separately; transfers into your personal wallet count as salary income."
             >
               <Box sx={grid(240)}>
                 {wallets.departmental.map((w) => (
@@ -712,7 +836,6 @@ export default function FinancialHealthView() {
             </Collapse>
           </Box>
         </Box>
-      )}
 
     </Stagger>
   );

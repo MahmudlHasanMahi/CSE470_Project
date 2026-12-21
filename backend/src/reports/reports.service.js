@@ -89,7 +89,7 @@ export class ReportsService {
       const key = `${type}:${t.categoryId || 'uncategorized'}`;
       const entry = byCategory.get(key) || {
         categoryId: t.category?.id || null,
-        name: t.category?.name || 'Uncategorized',
+        name: t.category?.name || 'Others',
         color: t.category?.color || '#6B6080',
         type,
         amount: ZERO,
@@ -147,7 +147,7 @@ export class ReportsService {
         reference: t.reference,
         date: dhakaDateKey(t.occurredAt),
         type: flowType(t.type),
-        category: t.category?.name || 'Uncategorized',
+        category: t.category?.name || 'Others',
         paymentMethod: publicMethod(t.paymentMethod),
         description: t.description ?? '',
         amount: money(t.amount),

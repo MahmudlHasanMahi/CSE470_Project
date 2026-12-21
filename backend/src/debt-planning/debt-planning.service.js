@@ -8,6 +8,7 @@ import { FinancialHealthService } from '../financial-health/financial-health.ser
 import {
   UNCATEGORIZED_KEY,
   addMonths,
+  categoryLabelOf,
   fromPaisa,
   totalsFor,
   toPaisa,
@@ -97,15 +98,20 @@ export class DebtPlanningService {
       ) {
         continue;
       }
-      categoryTotals.set(
-        txn.categoryKey,
-        (categoryTotals.get(txn.categoryKey) || 0) + txn.amount,
-      );
+      const current = categoryTotals.get(txn.categoryKey) || {
+        amount: 0,
+        name: txn.categoryName,
+      };
+      current.amount += txn.amount;
+      categoryTotals.set(txn.categoryKey, current);
     }
 
-    const categories = [...categoryTotals].map(([categoryId, totalPaisa]) => ({
+    const categories = [...categoryTotals].map(([categoryId, category]) => ({
       categoryId,
-      averagePaisa: roundPaisa(totalPaisa / Math.max(monthsConsidered, 1)),
+      name: categoryLabelOf(categoryId, category.name),
+      averagePaisa: roundPaisa(
+        category.amount / Math.max(monthsConsidered, 1),
+      ),
     }));
     const categoryAverageTotal = categories.reduce(
       (sum, category) => sum + category.averagePaisa,
@@ -288,8 +294,11 @@ export class DebtPlanningService {
 
   async addCategoryNames(userId, categories) {
     const categoryIds = categories
-      .map(({ categoryId }) => categoryId)
-      .filter((id) => id !== UNCATEGORIZED_KEY);
+      .filter(
+        ({ categoryId, name }) =>
+          categoryId !== UNCATEGORIZED_KEY && !name,
+      )
+      .map(({ categoryId }) => categoryId);
     const categoryRows = categoryIds.length
       ? await this.prisma.category.findMany({
           where: {
@@ -307,8 +316,8 @@ export class DebtPlanningService {
       ...category,
       name:
         category.categoryId === UNCATEGORIZED_KEY
-          ? 'Uncategorized'
-          : names.get(category.categoryId) || 'Other',
+          ? 'Others'
+          : category.name || names.get(category.categoryId) || 'Others',
     }));
   }
 

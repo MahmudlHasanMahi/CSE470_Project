@@ -38,6 +38,10 @@ model User {
   creditorIouEntries       IouEntry[]       @relation("IouCreditor")
   debtorIouEntries         IouEntry[]       @relation("IouDebtor")
   createdIouEntries        IouEntry[]       @relation("IouEntryCreatedBy")
+  sentIouSettlements         IouSettlement[]               @relation("IouSettlementSender")
+  receivedIouSettlements     IouSettlement[]               @relation("IouSettlementReceiver")
+  iouSettlementNotifications IouSettlementNotification[]
+  loans                     Loan[]
   sentIouSettlements       IouSettlement[]  @relation("IouSettlementSender")
   receivedIouSettlements   IouSettlement[]  @relation("IouSettlementReceiver")
   loans                    Loan[]
@@ -136,7 +140,7 @@ model Wallet {
   name         String
   type         String   @default("Department")
   userId       String?  @map("user_id")
-  departmentId String?  @map("department_id") 
+  departmentId String?  @unique @map("department_id")
   balance      Decimal  @default(0) @db.Decimal(14, 2)
   currency     String   @default("BDT")
   status       String   @default("active")
@@ -403,13 +407,29 @@ model IouSettlement {
   note       String?
   createdAt  DateTime @default(now()) @map("created_at")
 
-  fromUser User  @relation("IouSettlementSender", fields: [fromUserId], references: [id], onDelete: Cascade)
-  toUser   User  @relation("IouSettlementReceiver", fields: [toUserId], references: [id], onDelete: Cascade)
-  txn      Txn?  @relation(fields: [txnId], references: [id], onDelete: SetNull)
+  fromUser      User                          @relation("IouSettlementSender", fields: [fromUserId], references: [id], onDelete: Cascade)
+  toUser        User                          @relation("IouSettlementReceiver", fields: [toUserId], references: [id], onDelete: Cascade)
+  txn           Txn?                          @relation(fields: [txnId], references: [id], onDelete: SetNull)
+  notifications IouSettlementNotification[]
 
   @@index([fromUserId])
   @@index([toUserId])
   @@map("iou_settlement")
+}
+
+model IouSettlementNotification {
+  id           String   @id @default(uuid())
+  userId       String   @map("user_id")
+  settlementId String   @map("settlement_id")
+  isRead       Boolean  @default(false) @map("is_read")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  user       User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  settlement IouSettlement @relation(fields: [settlementId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, settlementId])
+  @@index([userId, isRead, createdAt])
+  @@map("iou_settlement_notifications")
 }
 
 model Loan {
@@ -494,9 +514,10 @@ model LoanDocument {
 
   @@index([loanId])
   @@map("loan_document")
+}
+
 // Savings goals only earmark money ("virtual" allocations). They never move
 // wallet balances. Allocated total = sum of the goal's allocation rows.
-}
 model SavingsGoal {
   id           String    @id @default(uuid())
   userId       String    @map("user_id")

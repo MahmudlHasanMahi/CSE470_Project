@@ -362,7 +362,7 @@ function EntryRow({ entry }) {
     <Tile row p={1.75} sx={{ flexWrap: "wrap" }}>
       <TwoLine
         title={entry.description || entry.category?.name || "Entry"}
-        sub={`${entry.reference} · ${entry.category?.name || "Uncategorized"} · ${formatDateKey(entry.date)}`}
+        sub={`${entry.reference} · ${entry.category?.name || "Others"} · ${formatDateKey(entry.date)}`}
       />
       <Box sx={{ display: "flex", alignItems: "center", gap: 2 }}>
         <StatusChip status={entry.status} />

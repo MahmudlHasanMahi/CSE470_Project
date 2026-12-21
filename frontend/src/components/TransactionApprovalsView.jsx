@@ -163,7 +163,7 @@ export function TransactionApprovalsView() {
                     >
                       {money(item.amount)}
                     </Typography>
-                    <Caption>{item.category?.name ?? "Uncategorized"}</Caption>
+                    <Caption>{item.category?.name ?? "Others"}</Caption>
                   </Box>
                 </Box>
 

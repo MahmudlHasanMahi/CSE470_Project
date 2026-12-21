@@ -4,6 +4,7 @@ import { useRefreshFinancialData } from "./financial-health.api.js";
 
 export const SHARED_EXPENSES_KEY = "shared-expenses";
 export const SHARED_BALANCES_KEY = "shared-expense-balances";
+export const IOU_NOTIFICATIONS_KEY = "iou-settlement-notifications";
 
 const getBalances = async () => (await api.get("/balances")).data;
 const getSharedExpenses = async () =>
@@ -21,6 +22,43 @@ const invalidateBalances = (queryClient) =>
   queryClient.invalidateQueries({ queryKey: [SHARED_BALANCES_KEY] });
 const invalidateExpenses = (queryClient) =>
   queryClient.invalidateQueries({ queryKey: [SHARED_EXPENSES_KEY] });
+const invalidateIouNotifications = (queryClient) =>
+  queryClient.invalidateQueries({ queryKey: [IOU_NOTIFICATIONS_KEY] });
+
+export function useIouSettlementNotifications() {
+  return useQuery({
+    queryKey: [IOU_NOTIFICATIONS_KEY, "list"],
+    queryFn: async () => (await api.get("/ious/notifications")).data,
+    refetchInterval: 60_000,
+  });
+}
+
+export function useUnreadIouSettlementNotificationCount() {
+  return useQuery({
+    queryKey: [IOU_NOTIFICATIONS_KEY, "unread-count"],
+    queryFn: async () =>
+      (await api.get("/ious/notifications/unread-count")).data.count,
+    refetchInterval: 60_000,
+  });
+}
+
+export function useMarkIouSettlementNotificationRead() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (id) =>
+      (await api.patch(`/ious/notifications/${id}/read`)).data,
+    onSuccess: () => invalidateIouNotifications(queryClient),
+  });
+}
+
+export function useMarkAllIouSettlementNotificationsRead() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () =>
+      (await api.patch("/ious/notifications/read-all")).data,
+    onSuccess: () => invalidateIouNotifications(queryClient),
+  });
+}
 
 export function useBalances() {
   return useQuery({
@@ -55,6 +93,7 @@ export function useBalanceDetails(counterpartyId, enabled = true) {
 
 export function useCreateSharedExpense() {
   const queryClient = useQueryClient();
+  const refreshFinancialData = useRefreshFinancialData();
   return useMutation({
     mutationFn: async (body) =>
       (await api.post("/shared-expenses", body)).data,
@@ -62,6 +101,9 @@ export function useCreateSharedExpense() {
       await Promise.all([
         invalidateBalances(queryClient),
         invalidateExpenses(queryClient),
+        refreshFinancialData(),
+        queryClient.invalidateQueries({ queryKey: ["reports"] }),
+        queryClient.invalidateQueries({ queryKey: ["budgets"] }),
       ]);
     },
   });
@@ -87,7 +129,9 @@ export function useSettleBalance() {
       await Promise.all([
         invalidateBalances(queryClient),
         invalidateExpenses(queryClient),
+        invalidateIouNotifications(queryClient),
         refreshFinancialData(),
+        queryClient.invalidateQueries({ queryKey: ["reports"] }),
       ]);
     },
   });
