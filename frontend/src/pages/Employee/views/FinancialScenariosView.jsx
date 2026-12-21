@@ -407,12 +407,12 @@ export default function FinancialScenariosView() {
   const savedScenarios = Array.isArray(savedQuery.data)
     ? savedQuery.data
     : [];
+  const hasValidAdjustments = items.length > 0 && rowsValid;
   const canSave =
     scenarioName.trim().length > 0 &&
     scenarioName.trim().length <= 100 &&
     description.length <= 500 &&
-    items.length > 0 &&
-    rowsValid;
+    hasValidAdjustments;
   const notEnoughHistory =
     calculationQuery.error &&
     /not enough history/i.test(apiErrorMessage(calculationQuery.error, ""));
@@ -997,7 +997,7 @@ export default function FinancialScenariosView() {
           action={
             <Btn
               variant="contained"
-              disabled={!canSave || save.isPending}
+              disabled={!hasValidAdjustments || save.isPending}
               onClick={() => setSaveOpen(true)}
             >
               Save scenario
