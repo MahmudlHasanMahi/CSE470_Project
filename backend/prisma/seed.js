@@ -309,24 +309,98 @@ async function main() {
     { name: 'Healthcare', color: '#D32F2F' },
     { name: 'Entertainment', color: '#9C27B0' },
   ];
+  // System default categories (userId = null). Same list as
+  // DEFAULT_CATEGORIES in src/categories/categories.service.js. They are
+  // created here so the demo data below can use them; the service only adds
+  // defaults when none exist yet.
+  const defaultCategorySeeds = [
+    { name: 'Food', type: 'expense', color: '#7743DB' },
+    { name: 'Transport', type: 'expense', color: '#9D6FE8' },
+    { name: 'Shopping', type: 'expense', color: '#C3ACD0' },
+    { name: 'Bills', type: 'expense', color: '#E07A5F' },
+    { name: 'Health', type: 'expense', color: '#3D9970' },
+    { name: 'Entertainment', type: 'expense', color: '#F2A65A' },
+    { name: 'Other', type: 'expense', color: '#6B6080' },
+    { name: 'Salary', type: 'income', color: '#2E7D32' },
+    { name: 'Sales', type: 'income', color: '#0288D1' },
+  ];
+  const defaultCategories = {};
+  for (const category of defaultCategorySeeds) {
+    // Prisma cannot upsert on a unique key that contains null (userId).
+    defaultCategories[`${category.type}:${category.name}`] =
+      (await prisma.category.findFirst({
+        where: { userId: null, name: category.name, type: category.type },
+      })) ?? (await prisma.category.create({ data: { ...category, userId: null } }));
+  }
+
+  // A user category must not repeat a default name (the API blocks this too),
+  // otherwise "Food" shows up twice. Older seeds created such copies, so move
+  // their transactions and budget items to the default and delete the copy.
+  for (const category of defaultCategorySeeds) {
+    const target = defaultCategories[`${category.type}:${category.name}`];
+    const copies = await prisma.category.findMany({
+      where: {
+        userId: { not: null },
+        name: { equals: category.name, mode: 'insensitive' },
+        type: category.type,
+      },
+    });
+    for (const copy of copies) {
+      await prisma.txn.updateMany({
+        where: { categoryId: copy.id },
+        data: { categoryId: target.id },
+      });
+      await prisma.recurringPayment.updateMany({
+        where: { categoryId: copy.id },
+        data: { categoryId: target.id },
+      });
+      await prisma.financialScenarioItem.updateMany({
+        where: { categoryId: copy.id },
+        data: { categoryId: target.id },
+      });
+      const items = await prisma.budgetItem.findMany({
+        where: { categoryId: copy.id },
+      });
+      for (const item of items) {
+        const clash = await prisma.budgetItem.findUnique({
+          where: {
+            budgetId_categoryId: { budgetId: item.budgetId, categoryId: target.id },
+          },
+        });
+        if (clash) await prisma.budgetItem.delete({ where: { id: item.id } });
+        else
+          await prisma.budgetItem.update({
+            where: { id: item.id },
+            data: { categoryId: target.id },
+          });
+      }
+      await prisma.category.delete({ where: { id: copy.id } });
+    }
+  }
+
+  // Demo categories: the default one when the name exists, otherwise a
+  // category owned by the demo employee.
   const categories = {};
   for (const category of categorySeeds) {
-    categories[category.name] = await prisma.category.upsert({
-      where: {
-        userId_name_type: {
+    const fallback = defaultCategories[`expense:${category.name}`];
+    categories[category.name] =
+      fallback ??
+      (await prisma.category.upsert({
+        where: {
+          userId_name_type: {
+            userId: employee.id,
+            name: category.name,
+            type: 'expense',
+          },
+        },
+        update: { color: category.color },
+        create: {
           userId: employee.id,
           name: category.name,
           type: 'expense',
+          color: category.color,
         },
-      },
-      update: { color: category.color },
-      create: {
-        userId: employee.id,
-        name: category.name,
-        type: 'expense',
-        color: category.color,
-      },
-    });
+      }));
   }
 
   // 5. Department wallets
@@ -760,14 +834,17 @@ async function main() {
   for (const month of monthlyExpenses) {
     demoTransactions.push(
       transaction({
+        // Recorded as the employee's income so Income & Expenses, Reports and
+        // Savings Goals count it (wallet-to-wallet transfers are not income).
         reference: `SEED-DEMO-SALARY-${dhakaMonthKey(month.offset)}`,
-        type: 'transfer',
+        type: 'income',
         amount: 60000,
         status: 'posted',
+        categoryId: defaultCategories['income:Salary'].id,
         sourceWalletId: departmentWallet.id,
         destinationWalletId: employeeWallet.id,
         description: 'Monthly Engineering salary',
-        createdBy: manager.id,
+        createdBy: employee.id,
         occurredAt: dateInDhakaMonth(month.offset, 1, 9),
       }),
     );
