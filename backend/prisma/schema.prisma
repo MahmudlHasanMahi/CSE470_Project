@@ -41,9 +41,6 @@ model User {
   sentIouSettlements       IouSettlement[]  @relation("IouSettlementSender")
   receivedIouSettlements   IouSettlement[]  @relation("IouSettlementReceiver")
   loans                    Loan[]
-  ledgerEntries            LedgerEntry[]
-  importBatches            ImportBatch[]
-  recurringPayments        RecurringPayment[]
 
   financialScenarios FinancialScenario[]
 
@@ -129,7 +126,6 @@ model Department {
 
   wallet            Wallet?
   recurringPayments RecurringPayment[]
-  wallets Wallet[]
 
 
   @@map("department")
@@ -140,7 +136,7 @@ model Wallet {
   name         String
   type         String   @default("Department")
   userId       String?  @map("user_id")
-  departmentId String?  @map("department_id") 
+  departmentId String?  @unique @map("department_id")
   balance      Decimal  @default(0) @db.Decimal(14, 2)
   currency     String   @default("BDT")
   status       String   @default("active")
@@ -260,6 +256,7 @@ model Category {
 
   user        User?        @relation(fields: [userId], references: [id], onDelete: Cascade)
   txns        Txn[]
+  ledgerEntries LedgerEntry[]
   budgetItems BudgetItem[]
   recurringPayments RecurringPayment[]
   scenarioItems FinancialScenarioItem[]
