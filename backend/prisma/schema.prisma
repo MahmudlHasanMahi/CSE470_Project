@@ -41,9 +41,6 @@ model User {
   sentIouSettlements       IouSettlement[]  @relation("IouSettlementSender")
   receivedIouSettlements   IouSettlement[]  @relation("IouSettlementReceiver")
   loans                    Loan[]
-  ledgerEntries            LedgerEntry[]
-  importBatches            ImportBatch[]
-  recurringPayments        RecurringPayment[]
 
   financialScenarios FinancialScenario[]
 
@@ -127,9 +124,8 @@ model Department {
   manager User?  @relation("DepartmentManager", fields: [managerId], references: [id], onDelete: SetNull)
   members User[] @relation("DepartmentMembers")
 
-  wallet            Wallet?
   recurringPayments RecurringPayment[]
-  wallets Wallet[]
+  wallets           Wallet[]
 
 
   @@map("department")
@@ -260,6 +256,7 @@ model Category {
 
   user        User?        @relation(fields: [userId], references: [id], onDelete: Cascade)
   txns        Txn[]
+  ledgerEntries LedgerEntry[]
   budgetItems BudgetItem[]
   recurringPayments RecurringPayment[]
   scenarioItems FinancialScenarioItem[]

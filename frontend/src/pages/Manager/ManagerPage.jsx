@@ -4,11 +4,6 @@ import { Alert, Snackbar } from "@mui/material";
 import EmployeePageLayout from "../Employee/views/EmployeePageLayout.jsx";
 import Dashboard from "../Employee/views/Dashboard.jsx";
 import { WalletsView } from "./views/WalletsView.jsx";
-import { TransactionsView } from "./views/TransactionsView.jsx";
-import { ApprovalsView } from "./views/ApprovalsView.jsx";
-import {
-  SavingsView,
-} from "./views/BudgetsRecurringSavings.jsx";
 
 // ZR
 import LedgerPage from "../Employee/views/LedgerPage.jsx";
@@ -26,7 +21,6 @@ import { ExpenseAnalyticsView } from "../Employee/views/ExpenseAnalyticsView.jsx
 import { IncomeExpenseView } from "../Employee/views/IncomeExpenseView.jsx";
 import { SavingsGoalsView } from "../Employee/views/SavingsGoalsView.jsx";
 import { ReportsForecastView } from "../Employee/views/ReportsForecastView.jsx";
-import { MonthlyBudgetsView } from "../Employee/views/MonthlyBudgetsView.jsx";
 import {
   AuditLogsView,
   DepartmentsView,
@@ -37,11 +31,8 @@ import {
 } from "./views/OrgSecurityViews.jsx";
 import FinancialHealthView from "../Employee/views/FinancialHealthView.jsx";
 import FinancialScenariosView from "../Employee/views/FinancialScenariosView.jsx";
-import LedgerPage from "../Employee/views/LedgerPage.jsx";
-import RecurringPage from "../Employee/views/RecurringPage.jsx";
 import { TransactionApprovalsView } from "../../components/TransactionApprovalsView.jsx";
 import { BudgetsView } from "./views/BudgetsRecurringSavings.jsx";
-import TeamLedgerPage from "./TeamLedgerPage.jsx";
 import {
   INITIAL_APPROVALS,
   INITIAL_AUDIT_LOGS,
@@ -74,10 +65,7 @@ const postedTx = ({ gateway, ...tx }) => ({
 export default function ManagerPage() {
   const navigate = useNavigate();
   useRoleRedirect("manager");
-  const [roleKey, setRoleKey] = useState("dept_admin");
-  const routeTab = location.pathname.split("/")[2] || "dashboard";
-  const activeTab = routeTab === "dashboard" ? "overview" : routeTab;
-  const [logoutOpen, setLogoutOpen] = useState(false);
+  const roleKey = "dept_admin";
   const [toast, setToast] = useState({
     open: false,
     message: "",
@@ -85,7 +73,7 @@ export default function ManagerPage() {
   });
 
   const [wallets, walletList] = useList(INITIAL_WALLETS);
-  const [budgets] = useList(INITIAL_BUDGETS);
+  const [budgets, budgetList] = useList(INITIAL_BUDGETS);
   const [approvals, approvalList] = useList(INITIAL_APPROVALS);
   const [transactions, txList] = useList(INITIAL_TRANSACTIONS);
   const [recurring] = useList(INITIAL_RECURRING);
@@ -199,46 +187,6 @@ export default function ManagerPage() {
   const markAllRead = () => notificationList.patchAll({ unread: false });
   const markRead = (id) => notificationList.patch(id, { unread: false });
 
-  const badges = {
-    approvals: scope.byDept(approvals.filter((a) => a.status === "pending"))
-      .length,
-    notifications: notifications.filter((n) => n.unread).length,
-  };
-
-  /* ───── Views ───── */
-  const views = {
-    overview: (
-      <OverviewView
-        {...{
-          roleKey,
-          wallets,
-          budgets,
-          approvals,
-          transactions,
-          recurring,
-          departments,
-        }}
-        onDecideApproval={decideApproval}
-        onNavigate={selectTab}
-        onOpenNewTransfer={() => selectTab("transactions")}
-        onOpenLedger={() => selectTab("ledger")}
-        onExportReport={() =>
-          notify("Exported November financial statement (CSV & PDF).")
-        }
-      />
-    ),
-
-
-  
-    budgets: <MonthlyBudgetsView />,
-    ledger: <LedgerPage />,
-    "team-ledger": <TeamLedgerPage />,
-    recurring: <RecurringPage />,
-    "due-alerts": <DueAlertsPage />,
-    support: <SupportPage />,
-
-  };
-  views.settings = views.profile;
   const profileView = (
     <ProfileSettingsView
       roleKey={roleKey}
@@ -300,6 +248,8 @@ export default function ManagerPage() {
           <Route path="ledger" element={<LedgerPage />} />
           <Route path="team-ledger" element={<TeamLedgerPage />} />
           <Route path="recurring" element={<RecurringPage />} />
+          <Route path="due-alerts" element={<DueAlertsPage />} />
+          <Route path="support" element={<SupportPage />} />
           <Route
             path="departments"
             element={
