@@ -55,6 +55,12 @@ import {
   useCategories,
 } from "../../../api/categories.api.js";
 
+const transactionTypeLabels = {
+  loan_disbursement: "Loan disbursement",
+  loan_repayment: "Loan repayment",
+  settlement: "Settlement",
+};
+
 const CATEGORIES = [
   "Travel & Summits",
   "Software & SaaS",
@@ -135,6 +141,77 @@ export function TransactionsView() {
     }),
   ];
 
+  // Filters & Sorting logic
+  const setFilter = (key) => (value) =>
+    setFilters((f) => ({ ...f, [key]: value }));
+  const handleSort = (by) =>
+    setSort((s) => ({
+      by,
+      order: s.by === by && s.order === "asc" ? "desc" : "asc",
+    }));
+
+  const filtered = useMemo(() => {
+    const direction = sort.order === "asc" ? 1 : -1;
+    const sortValue = (t) =>
+      sort.by === "amount" ? Math.abs(t.amount) : t[sort.by];
+
+    return transactions
+      .filter(
+        (t) =>
+          matches(search, t.id, t.desc, t.merchant, t.actor) &&
+          (filters.status === "All" || t.status === filters.status) &&
+          (filters.type === "All" || t.type === filters.type) &&
+          (filters.wallet === "All" || t.wallet === filters.wallet),
+      )
+      .sort((a, b) =>
+        sortValue(a) < sortValue(b)
+          ? -direction
+          : sortValue(a) > sortValue(b)
+            ? direction
+            : 0,
+      );
+  }, [transactions, search, filters, sort]);
+
+  const pageRows = useMemo(
+    () => filtered.slice(page * rowsPerPage, (page + 1) * rowsPerPage),
+    [filtered, page, rowsPerPage],
+  );
+  const selected = useMemo(
+    () => transactions.find((t) => t.id === selectedId),
+    [transactions, selectedId],
+  );
+
+  const columns = [
+    {
+      label: "Reference",
+      sortKey: "id",
+      sx: { fontWeight: 600, color: "primary.main" },
+      key: "id",
+    },
+    { label: "Description", render: (t) => <TwoLine title={t.description} /> },
+    {
+      label: "Type",
+      render: (t) => (
+        <Chip
+          size="small"
+          label={transactionTypeLabels[t.type] ?? t.type ?? "Transaction"}
+          variant="outlined"
+          sx={{ borderRadius: "8px" }}
+        />
+      ),
+    },
+    { label: "Source", render: (t) => t.source?.name ?? "—" },
+    { label: "Destination", render: (t) => t.destination?.name ?? "—" },
+    { label: "Initiated By", key: "actor" },
+    { label: "Date", key: "date", render: (t) => formatDate(t.occurredAt) },
+    { label: "Status", render: (t) => <StatusChip status={t.status} /> },
+    {
+      label: "Amount",
+      sortKey: "amount",
+      align: "right",
+      render: (t) => <Amount value={t.amount} />,
+    },
+  ];
   // -------------------------------------------------------
   // RENDER
   // -------------------------------------------------------

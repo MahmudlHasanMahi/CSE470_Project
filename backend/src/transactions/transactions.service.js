@@ -155,8 +155,66 @@ export class TransactionsService {
     });
   }
 
+  async findLimitViolations(userId, walletId, amount, client = this.prisma) {
+    const membership = await client.walletMember.findFirst({
+      where: { userId, walletId, status: 'active' },
+      select: {
+        perTransactionLimit: true,
+        dailyLimit: true,
+        monthlyLimit: true,
+      },
+    });
+    if (!membership) return [];
+
+    const value = new Prisma.Decimal(amount);
+    const violations = [];
+    if (
+      membership.perTransactionLimit &&
+      value.gt(membership.perTransactionLimit)
+    ) {
+      violations.push('Per-transaction spending limit exceeded');
+    }
+
+    // Use fixed UTC calendar windows so limits behave consistently across hosts.
+    const now = new Date();
+    const dayStart = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+    );
+    const monthStart = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1),
+    );
+    const sumSince = async (start) => {
+      const aggregate = await client.txn.aggregate({
+        where: {
+          sourceWalletId: walletId,
+          status: { in: ['posted', 'completed'] },
+          occurredAt: { gte: start },
+        },
+        _sum: { amount: true },
+      });
+      return aggregate._sum.amount || new Prisma.Decimal(0);
+    };
+
+    if (membership.dailyLimit) {
+      const dailySpend = await sumSince(dayStart);
+      if (dailySpend.plus(value).gt(membership.dailyLimit))
+        violations.push('Daily spending limit exceeded');
+    }
+    if (membership.monthlyLimit) {
+      const monthlySpend = await sumSince(monthStart);
+      if (monthlySpend.plus(value).gt(membership.monthlyLimit))
+        violations.push('Monthly spending limit exceeded');
+    }
+    return violations;
+  }
+
   // A missing wallet side means the other side is an external account.
   getTxnType(t) {
+    if (
+      ['loan_disbursement', 'loan_repayment', 'settlement'].includes(t.type)
+    ) {
+      return t.type;
+    }
     if (t.type === 'income') return 'income'; // manual income entries
     if (t.paymentMethod === 'CASH') return 'expense';
     if (t.sourceWalletId && t.destinationWalletId) return 'transfer';
