@@ -84,7 +84,12 @@ export function useExpenseAnalytics(month) {
 }
 
 export function useMyApprovals() {
-  return useQuery({ queryKey: ["approvals", "me"], queryFn: getMyApprovals });
+  return useQuery({
+    queryKey: ["approvals", "me"],
+    queryFn: getMyApprovals,
+    refetchInterval: 15000,
+    refetchOnWindowFocus: true,
+  });
 }
 
 export function useApproveTransaction() {
