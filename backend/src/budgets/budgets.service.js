@@ -55,23 +55,38 @@ export class BudgetsService {
     };
 
     const txns = await this.prisma.txn.findMany({
-      where: {
-        status: 'posted',
-        destinationWalletId: null,
-        type: { not: 'income' }, // manual income entries are never spending
-        occurredAt: { gte: start, lt: end },
+  where: {
+    status: 'posted',
+    type: { not: 'income' },
+    occurredAt: { gte: start, lt: end },
+    AND: [
+      {
+        OR: [
+          { destinationWalletId: null },
+          { recurringPaymentId: { not: null } },
+        ],
+      },
+      {
         OR: [
           { sourceWalletId: { not: null }, createdBy: userId },
           { sourceWalletId: { not: null }, sourceWallet: myWallet },
           { paymentMethod: 'CASH', createdBy: userId },
-          // manual expenses paid by bKash, bank or card (no wallet involved)
+          // Manual expenses paid by bKash, bank or card
           { isManual: true, type: 'expense', createdBy: userId },
         ],
       },
-      include: {
-        category: { select: { id: true, name: true, color: true } },
+    ],
+  },
+  include: {
+    category: {
+      select: {
+        id: true,
+        name: true,
+        color: true,
       },
-    });
+    },
+  },
+});
 
     const spentByCategory = new Map();
     for (const t of txns) {

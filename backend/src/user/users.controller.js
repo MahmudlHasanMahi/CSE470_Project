@@ -17,6 +17,13 @@ export class UsersController {
   me(req) {
     return this.usersService.getMe(req.user.id);
   }
+
+  @Get('recurring-recipients')
+  @Bind(Req())
+  recurringRecipients(req) {
+    return this.usersService.getRecurringRecipients(req.user.id);
+  }
+
   @Get('me/wallets')
   @Bind(Req())
   getMyWallets(req) {
