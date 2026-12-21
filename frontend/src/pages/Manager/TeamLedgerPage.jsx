@@ -1,165 +1,105 @@
 import { useState } from "react";
-import {
-  Alert,
-  Box,
-  Button,
-  Chip,
-  CircularProgress,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TablePagination,
-  TableRow,
-  Typography,
-} from "@mui/material";
+import { Alert, Box, Chip, Paper, Stack, TablePagination, Typography } from "@mui/material";
+import AccountBalanceRounded from "@mui/icons-material/AccountBalanceRounded";
+import TrendingDownRounded from "@mui/icons-material/TrendingDownRounded";
+import TrendingUpRounded from "@mui/icons-material/TrendingUpRounded";
 import { useTeamLedger } from "../../api/ledger.api.js";
-import { Caption, EmptyState, Panel, StatCard } from "./components/SharedUI.jsx";
-import { money } from "./mockData.js";
-
-const dateLabel = (value) => {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString();
-};
-
-const amountLabel = (value) => {
-  const amount = Number(value);
-  return Number.isFinite(amount) ? money(amount) : "—";
-};
+import { useMe } from "../../api/users.api.js";
+import { StatCard } from "../Employee/components/SharedUI.jsx";
+import LedgerFilters from "../Employee/components/LedgerFilters.jsx";
+import LedgerTable from "../Employee/components/LedgerTable.jsx";
+import { EMPTY_FILTERS, formatCurrency, nextSort } from "../Employee/components/ledgerMeta.js";
 
 export default function TeamLedgerPage() {
   const [page, setPage] = useState(0);
-  const { data, isLoading, isFetching, error, refetch } = useTeamLedger(page + 1);
-  const items = Array.isArray(data?.items) ? data.items : [];
+  const [filters, setFilters] = useState(EMPTY_FILTERS);
+  const { data: user } = useMe();
+  const { data, isLoading, isError, error } = useTeamLedger(page + 1, 20, filters);
+
+  const update = (patch) => {
+    setFilters((current) => ({ ...current, ...patch }));
+    setPage(0);
+  };
+
   const scopeLabel =
-    data?.scope === "organization"
-      ? "Organization-wide entries"
-      : data?.departmentName
-        ? `${data.departmentName} department entries`
-        : "Entries visible to your role";
+    data?.scope === "organization" ? "Organization-wide" : data?.departmentName ? `${data.departmentName} department` : "";
+  const ownerLabel = `${scopeLabel || "Team"} Â· prepared by ${user?.name || ""}`;
 
   return (
-    <Box sx={{ display: "grid", gap: 3 }}>
-      <Box>
+    <Box p={{ xs: 1.5, sm: 3 }}>
+      <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mb: 0.5 }}>
         <Typography variant="h5">Team Ledger</Typography>
-        <Caption block>
-          {scopeLabel}
-          {isFetching && " · refreshing…"}
-        </Caption>
-      </Box>
+        {scopeLabel && <Chip size="small" color="primary" variant="outlined" label={scopeLabel} />}
+      </Stack>
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+        Every member's money in and out, searchable and printable. This page is read-only.
+      </Typography>
 
-      {error && (
-        <Alert
-          severity="error"
-          action={<Button onClick={() => refetch()}>Retry</Button>}
-          sx={{ borderRadius: "12px" }}
+      {data && (
+        <Box
+          sx={{
+            display: "grid",
+            gridTemplateColumns: { xs: "1fr", sm: "repeat(3, minmax(0, 1fr))" },
+            gap: 1.5,
+            mb: 2,
+          }}
         >
-          {error.response?.data?.message ||
-            "Could not load team ledger entries."}
+          <StatCard
+            label="Money in"
+            value={data.totals.in}
+            format={formatCurrency}
+            note="Completed entries in this view"
+            icon={<TrendingUpRounded fontSize="small" />}
+            tone="success"
+          />
+          <StatCard
+            label="Money out"
+            value={data.totals.out}
+            format={formatCurrency}
+            note="Completed entries in this view"
+            icon={<TrendingDownRounded fontSize="small" />}
+            tone="error"
+          />
+          <StatCard
+            label="Net movement"
+            value={data.totals.net}
+            format={formatCurrency}
+            note="Money in minus money out"
+            icon={<AccountBalanceRounded fontSize="small" />}
+            tone={data.totals.net >= 0 ? "primary" : "warning"}
+          />
+        </Box>
+      )}
+
+      <LedgerFilters filters={filters} onChange={update} team ownerLabel={ownerLabel} total={data?.total || 0} />
+
+      {isError && (
+        <Alert severity="error" sx={{ mb: 1.5 }}>
+          {error?.response?.data?.message || error?.message}
         </Alert>
       )}
 
-      {isLoading ? (
-        <Box sx={{ py: 8, display: "grid", placeItems: "center" }}>
-          <CircularProgress />
-        </Box>
-      ) : (
-        <>
-          {data?.totals && (
-            <Box
-              sx={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
-                gap: 2,
-              }}
-            >
-              <StatCard
-                label="Total in"
-                value={Number(data.totals.in) || 0}
-                format={money}
-                tone="success"
-              />
-              <StatCard
-                label="Total out"
-                value={Number(data.totals.out) || 0}
-                format={money}
-                tone="error"
-              />
-              <StatCard
-                label="Net"
-                value={Number(data.totals.net) || 0}
-                format={money}
-                tone="primary"
-              />
-            </Box>
-          )}
+      <LedgerTable
+        items={data?.items}
+        loading={isLoading}
+        showMember
+        sortBy={filters.sortBy}
+        sortDir={filters.sortDir}
+        onSort={(field) => update(nextSort(filters, field))}
+        emptyText="No team entries match. Try different filters, or clear them."
+      />
 
-          <Panel title="Entries" subtitle="Most recent team transactions first">
-            {items.length === 0 ? (
-              <EmptyState
-                title="No team ledger entries"
-                description="Completed ledger transactions for your team will appear here."
-              />
-            ) : (
-              <Box sx={{ overflowX: "auto" }}>
-                <Table size="small" sx={{ minWidth: 900 }}>
-                  <TableHead>
-                    <TableRow>
-                      <TableCell>Date</TableCell>
-                      <TableCell>Team member</TableCell>
-                      <TableCell>Reference</TableCell>
-                      <TableCell>Description</TableCell>
-                      <TableCell>Direction</TableCell>
-                      <TableCell align="right">Amount</TableCell>
-                      <TableCell>Method</TableCell>
-                      <TableCell>Status</TableCell>
-                      <TableCell>Source</TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {items.map((entry) => (
-                      <TableRow key={entry.id} hover>
-                        <TableCell>{dateLabel(entry.occurredAt)}</TableCell>
-                        <TableCell>
-                          {entry.user?.name || "—"}
-                          {entry.user?.department?.name && (
-                            <Caption block>{entry.user.department.name}</Caption>
-                          )}
-                        </TableCell>
-                        <TableCell>{entry.reference || "—"}</TableCell>
-                        <TableCell>{entry.description || "—"}</TableCell>
-                        <TableCell>
-                          <Chip
-                            size="small"
-                            label={entry.direction || "—"}
-                            color={entry.direction === "IN" ? "success" : "default"}
-                            variant="outlined"
-                          />
-                        </TableCell>
-                        <TableCell align="right">
-                          {amountLabel(entry.amount)}
-                        </TableCell>
-                        <TableCell>{entry.paymentMethod || "—"}</TableCell>
-                        <TableCell>{entry.status || "—"}</TableCell>
-                        <TableCell>{entry.source || "—"}</TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-                {data?.total > 0 && (
-                  <TablePagination
-                    component="div"
-                    count={data.total}
-                    page={page}
-                    rowsPerPage={data.limit || 20}
-                    rowsPerPageOptions={[data.limit || 20]}
-                    onPageChange={(_, nextPage) => setPage(nextPage)}
-                  />
-                )}
-              </Box>
-            )}
-          </Panel>
-        </>
+      {data && (
+        <Paper sx={{ mt: 1.5, borderRadius: 2.5 }}>
+          <TablePagination
+            component="div"
+            count={data.total || 0}
+            page={page}
+            rowsPerPage={data.limit || 20}
+            rowsPerPageOptions={[20]}
+            onPageChange={(_, next) => setPage(next)}
+          />
+        </Paper>
       )}
     </Box>
   );

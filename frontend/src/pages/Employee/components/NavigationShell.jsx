@@ -38,8 +38,12 @@ import NotificationsRounded from "@mui/icons-material/NotificationsRounded";
 import PersonRounded from "@mui/icons-material/PersonRounded";
 import SettingsRounded from "@mui/icons-material/SettingsRounded";
 import LogoutRounded from "@mui/icons-material/LogoutRounded";
+
 import ReceiptLongRounded from "@mui/icons-material/ReceiptLongRounded";
 import AutorenewRounded from "@mui/icons-material/AutorenewRounded";
+import SupportAgentRounded from "@mui/icons-material/SupportAgentRounded";
+import useRoleRedirect from "./useRoleRedirect.js";
+
 import MenuRounded from "@mui/icons-material/MenuRounded";
 import ChevronLeftRounded from "@mui/icons-material/ChevronLeftRounded";
 import ChevronRightRounded from "@mui/icons-material/ChevronRightRounded";
@@ -51,6 +55,9 @@ import { ROLES, money } from "../mockData.js";
 import NavigationBar from "./NavigationBar.jsx";
 import { useMe } from "../../../api/users.api.js";
 import { useLogout } from "../../../api/auth.api.js";
+
+import { useUnreadPaymentCount } from "../../../api/payment-notifications.api.js";
+import { useSupportUnread } from "../../../api/support.api.js";
 
 export const NAV_GROUPS = [
   {
@@ -72,6 +79,8 @@ export const NAV_GROUPS = [
       },
       { id: "ledger", label: "Ledger", Icon: ReceiptLongRounded },
       { id: "recurring", label: "Recurring Payments", Icon: AutorenewRounded },
+
+      { id: "support", label: "Support", Icon: SupportAgentRounded, badgeKey: "support" },
       { id: "loans", label: "Loans & Debt", Icon: AccountBalanceRounded },
       {
         id: "debt-management",
@@ -288,13 +297,17 @@ export function NavigationShell({
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [notifAnchor, setNotifAnchor] = useState(null);
   const [profileAnchor, setProfileAnchor] = useState(null);
   const [roleAnchor, setRoleAnchor] = useState(null);
   const navigate = useNavigate();
   const location = useLocation();
   const logout = useLogout();
+  const { data: paymentAlertCount = 0 } = useUnreadPaymentCount();
+
+  const { data: supportUnread } = useSupportUnread();
+
   const basePath = location.pathname.split("/")[1] || "employee";
+  useRoleRedirect(basePath);
 
   const { data: user, isLoading, error } = useMe();
 
@@ -336,7 +349,27 @@ export function NavigationShell({
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const sidebarProps = { activeTab, role, badges };
+  // const sidebarProps = { activeTab, role,
+  //   badges
+  //   : { ...badges, paymentAlerts: paymentAlertCount, support: supportUnread?.count ?? 0 },
+  //   };
+
+  const initials = (user?.name || "")
+  .split(" ")
+  .map((part) => part[0])
+  .slice(0, 2)
+  .join("")
+  .toUpperCase();
+  const realRole = {
+    ...role,
+    badge: user?.role ?? role.badge,
+    user: { ...role.user, name: user?.name ?? "", department: user?.department ?? "", avatar: initials },
+  };
+  const sidebarProps = {
+    activeTab,
+    role: realRole,
+    badges: { ...badges, paymentAlerts: paymentAlertCount, support: supportUnread?.count ?? 0 },
+  };
 
   return (
     <Box
@@ -466,19 +499,21 @@ export function NavigationShell({
             </Menu>
 
             <IconButton
-              onClick={(e) => setNotifAnchor(e.currentTarget)}
+              aria-label={`${paymentAlertCount} unread payment alerts`}
+              onClick={() => navigate(`/${basePath}/due-alerts`)}
               sx={iconBox}
             >
-              {/* <Badge badgeContent={unreadCount} color="primary">
+              <Badge badgeContent={paymentAlertCount} color="primary">
                 <NotificationsRounded fontSize="small" />
-              </Badge> */}
+              </Badge>
             </IconButton>
 
             <IconButton
               onClick={(e) => setProfileAnchor(e.currentTarget)}
               sx={{ p: 0.25 }}
             >
-              <Avatar sx={userAvatar}>{role.user.avatar}</Avatar>
+              {/* <Avatar sx={userAvatar}>{role.user.avatar}</Avatar> */}
+              <Avatar sx={userAvatar}>{initials}</Avatar>
             </IconButton>
           </Box>
         </Box>

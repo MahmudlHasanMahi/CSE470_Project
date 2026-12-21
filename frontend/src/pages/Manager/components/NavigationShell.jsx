@@ -47,6 +47,10 @@ import FingerprintRounded from "@mui/icons-material/FingerprintRounded";
 import SwapVertRounded from "@mui/icons-material/SwapVertRounded";
 import { Caption, lineColor } from "./SharedUI.jsx";
 import { ROLES, money } from "../mockData.js";
+import { useUnreadPaymentCount } from "../../../api/payment-notifications.api.js";
+
+import SupportAgentRounded from "@mui/icons-material/SupportAgentRounded";
+import { useSupportUnread } from "../../../api/support.api.js";
 
 export const NAV_GROUPS = [
   {
@@ -85,6 +89,9 @@ export const NAV_GROUPS = [
     group: "Security & Monitoring",
     items: [
       { id: "audit", label: "Audit Logs", Icon: HistoryRounded },
+      { id: "notifications", label: "Notifications", Icon: NotificationsRounded, badgeKey: "notifications" },
+      { id: "due-alerts", label: "Payment Alerts", Icon: AutorenewRounded, badgeKey: "paymentAlerts" },
+      { id: "support", label: "Support", Icon: SupportAgentRounded, badgeKey: "support" },
       {
         id: "notifications",
         label: "Notifications",
@@ -218,7 +225,9 @@ function SidebarContent({
               <List disablePadding sx={{ display: "grid", gap: 0.4 }}>
                 {visible.map(({ id, label, Icon, badgeKey }) => {
                   const active = activeTab === id;
-                  const count = badges[badgeKey] || 0;
+                  const count = badgeKey === "paymentAlerts"
+                    ? badges.paymentAlerts || 0
+                    : badges[badgeKey] || 0;
                   const icon = <Icon fontSize="small" />;
                   const button = (
                     <ListItemButton
@@ -599,6 +608,9 @@ export function NavigationShell({
   const [notifAnchor, setNotifAnchor] = useState(null);
   const [profileAnchor, setProfileAnchor] = useState(null);
   const [roleAnchor, setRoleAnchor] = useState(null);
+  const { data: paymentAlertCount = 0 } = useUnreadPaymentCount();
+
+  const { data: supportUnread } = useSupportUnread();
 
   const role = ROLES[roleKey] || ROLES.dept_admin;
   const activeLabel =
@@ -621,8 +633,19 @@ export function NavigationShell({
     setMobileOpen(false);
     onSelectTab(id);
   };
-  const sidebarProps = { activeTab, onSelectTab: handleNav, role, badges };
-
+  // const sidebarProps = {
+  //   activeTab,
+  //   onSelectTab: handleNav,
+  //   role,
+  //   badges: { ...badges, paymentAlerts: paymentAlertCount },
+  // };
+  const sidebarProps = {
+    activeTab,
+    onSelectTab: handleNav,
+    role,
+    badges: { ...badges, paymentAlerts: paymentAlertCount, support: supportUnread?.count ?? 0 },
+  };
+  
   return (
     <Box
       sx={{

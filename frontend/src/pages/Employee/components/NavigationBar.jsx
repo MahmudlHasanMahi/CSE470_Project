@@ -41,6 +41,12 @@ import { Caption, lineColor } from "./SharedUI.jsx";
 import { motion } from "framer-motion";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useLogout } from "../../../api/auth.api.js";
+
+// ZR
+import { useUnreadPaymentCount } from "../../../api/payment-notifications.api.js";
+import SupportAgentRounded from "@mui/icons-material/SupportAgentRounded";
+import { useSupportUnread } from "../../../api/support.api.js";
+
 const userAvatar = {
   width: 36,
   height: 36,
@@ -106,6 +112,13 @@ const EMPLOYEE_NAV_GROUPS = [
         Icon: NotificationsRounded,
         badgeKey: "notifications",
       },
+      {
+        id: "due-alerts",
+        label: "Payment Alerts",
+        Icon: AutorenewRounded,
+        badgeKey: "paymentAlerts",
+      },
+      { id: "support", label: "Support", Icon: SupportAgentRounded, badgeKey: "support" },
     ],
   },
   {
@@ -190,6 +203,13 @@ const MANAGER_NAV_GROUPS = [
         Icon: NotificationsRounded,
         badgeKey: "notifications",
       },
+      {
+        id: "due-alerts",
+        label: "Payment Alerts",
+        Icon: AutorenewRounded,
+        badgeKey: "paymentAlerts",
+      },
+      { id: "support", label: "Support", Icon: SupportAgentRounded, badgeKey: "support" },
     ],
   },
   {
@@ -218,6 +238,10 @@ const NavigationBar = ({
   const navigate = useNavigate();
   const location = useLocation();
   const logout = useLogout();
+  const { data: paymentAlertCount = 0 } = useUnreadPaymentCount();
+
+  const { data: supportData } = useSupportUnread();
+  const supportUnread = supportData?.count ?? 0;
 
   const currentTab = location.pathname.split("/")[2] || "dashboard";
   const basePath = location.pathname.split("/")[1] || "employee";
@@ -318,7 +342,12 @@ const NavigationBar = ({
               <List disablePadding sx={{ display: "grid", gap: 0.4 }}>
                 {items.map(({ id, label, Icon, badgeKey }) => {
                   const active = currentTab === id;
-                  const count = badges[badgeKey] || 0;
+                  const count =
+                  badgeKey === "paymentAlerts"
+                    ? paymentAlertCount
+                    : badgeKey === "support"
+                      ? supportUnread
+                      : badges[badgeKey] || 0;
                   const icon = <Icon fontSize="small" />;
                   const button = (
                     <ListItemButton

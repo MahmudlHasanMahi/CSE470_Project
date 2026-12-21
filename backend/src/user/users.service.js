@@ -40,6 +40,68 @@ export class UsersService {
     };
   }
 
+  async getRecurringRecipients(userId) {
+    const actor = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        role: { select: { name: true } },
+        departmentId: true,
+        managedDepartment: { select: { id: true } },
+      },
+    });
+    if (!actor) throw new UnauthorizedException();
+
+    const roleName = String(actor.role?.name || '').toLowerCase();
+    const isOrgAdmin = ['admin', 'org_admin', 'organization_admin'].includes(roleName);
+    const isManager = [
+      'manager',
+      'dept_admin',
+      'department_admin',
+      'department_manager',
+    ].includes(roleName);
+    if (!isOrgAdmin && !isManager) {
+      throw new ForbiddenException('Only managers and organization admins can schedule department payments');
+    }
+
+    let departmentId = actor.managedDepartment?.id || actor.departmentId;
+    if (isManager && !departmentId) {
+      throw new ForbiddenException('You are not assigned to a department');
+    }
+
+    const [departments, employees] = await Promise.all([
+      this.prisma.department.findMany({
+        where: isOrgAdmin ? {} : { id: departmentId },
+        select: {
+          id: true,
+          name: true,
+          wallet: { select: { id: true, name: true, status: true } },
+        },
+        orderBy: { name: 'asc' },
+      }),
+      this.prisma.user.findMany({
+        where: {
+          status: 'active',
+          role: { name: 'employee' },
+          ...(isOrgAdmin ? {} : { departmentId }),
+        },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          departmentId: true,
+          department: { select: { name: true } },
+        },
+        orderBy: { name: 'asc' },
+      }),
+    ]);
+
+    return {
+      employees: employees.map(({ department, ...employee }) => ({
+        ...employee,
+        departmentName: department?.name || 'Unassigned',
+      })),
+      departments,
+    };
   // Active employees in the signed-in manager's department. Org admins get
   // everyone when they have no department of their own.
   async getDepartmentMembers(userId) {
