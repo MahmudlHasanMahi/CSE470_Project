@@ -1,5 +1,7 @@
 import {
+  analyzeMonth,
   classifyTxn,
+  classifyAll,
   buildInsights,
   isCompleted,
   totalsFor,
@@ -91,6 +93,260 @@ describe('financial-health transaction rules', () => {
     ).toMatchObject({ kind: 'ignored' });
   });
 
+  test('counts manual income with or without a personal wallet', () => {
+    expect(
+      classifyTxn(
+        {
+          status: 'posted',
+          type: 'income',
+          isManual: true,
+          createdBy: userId,
+          category: { id: 'salary-category', name: 'Salary', color: '#123456' },
+        },
+        null,
+        userId,
+      ),
+    ).toEqual({ kind: 'income', source: 'salary' });
+
+    expect(
+      classifyTxn(
+        {
+          status: 'posted',
+          type: 'income',
+          isManual: true,
+          createdBy: userId,
+          sourceWalletId: null,
+          destinationWalletId: personalId,
+          category: { id: 'other-income', name: 'Freelance', color: '#654321' },
+        },
+        personalId,
+        userId,
+      ),
+    ).toEqual({ kind: 'income', source: 'income_entry' });
+  });
+
+  test('counts manual cash expenses without a wallet', () => {
+    expect(
+      classifyTxn(
+        {
+          status: 'posted',
+          type: 'expense',
+          paymentMethod: 'CASH',
+          isManual: true,
+          createdBy: userId,
+        },
+        null,
+        userId,
+      ),
+    ).toEqual({ kind: 'expense', source: 'spend' });
+  });
+
+  test('does not count walletless manual entries created by another user', () => {
+    expect(
+      classifyTxn(
+        {
+          status: 'posted',
+          type: 'expense',
+          isManual: true,
+          createdBy: 'another-user',
+        },
+        null,
+        userId,
+      ),
+    ).toMatchObject({ kind: 'ignored' });
+  });
+
+  test('counts payouts as expenses leaving the personal wallet', () => {
+    expect(
+      classifyTxn(
+        {
+          status: 'posted',
+          type: 'payout',
+          sourceWalletId: personalId,
+          destinationWalletId: null,
+        },
+        personalId,
+        userId,
+      ),
+    ).toEqual({ kind: 'expense', source: 'spend' });
+  });
+
+  test('counts deposit and payin as income', () => {
+    for (const type of ['deposit', 'payin']) {
+      expect(
+        classifyTxn(
+          {
+            status: 'posted',
+            type,
+            sourceWalletId: null,
+            destinationWalletId: personalId,
+          },
+          personalId,
+          userId,
+        ),
+      ).toEqual({ kind: 'income', source: type });
+    }
+  });
+
+  test('counts an income entry alongside a department salary transfer', () => {
+    const classified = classifyAll(
+      [
+        {
+          status: 'posted',
+          type: 'income',
+          amount: '1000.00',
+          occurredAt: new Date('2026-12-10T12:00:00+06:00'),
+          isManual: true,
+          createdBy: userId,
+          category: { id: 'salary-category', name: 'Salary', color: '#123456' },
+        },
+        {
+          status: 'posted',
+          type: 'transfer',
+          amount: '2000.00',
+          occurredAt: new Date('2026-12-10T12:00:00+06:00'),
+          sourceWalletId: 'department-wallet',
+          destinationWalletId: personalId,
+          sourceWallet: departmentWallet,
+          destinationWallet: { userId, departmentId: null },
+        },
+      ],
+      personalId,
+      userId,
+    );
+
+    expect(totalsFor(classified, '2026-12').income).toBe(300000);
+    expect(totalsFor(classified, '2026-12').incomeBySource).toEqual({
+      salary: 300000,
+    });
+  });
+
+  test('carries category names, ids and colors into breakdowns and trends', () => {
+    const classified = classifyAll(
+      [
+        {
+          status: 'posted',
+          type: 'expense',
+          amount: '12.50',
+          occurredAt: new Date('2026-12-10T12:00:00+06:00'),
+          sourceWalletId: personalId,
+          destinationWalletId: null,
+          categoryId: 'food-category',
+          category: {
+            id: 'food-category',
+            name: 'Groceries',
+            color: '#00aa88',
+          },
+        },
+      ],
+      personalId,
+      userId,
+    );
+    const analysis = analyzeMonth({
+      classified,
+      month: '2026-12',
+      now: new Date('2026-12-20T12:00:00+06:00'),
+    });
+
+    expect(analysis.categories).toContainEqual(
+      expect.objectContaining({
+        key: 'food-category',
+        categoryId: 'food-category',
+        name: 'Groceries',
+        color: '#00aa88',
+      }),
+    );
+    expect(analysis.trends.categoryTrend.categories).toContainEqual(
+      expect.objectContaining({
+        key: 'food-category',
+        categoryId: 'food-category',
+        name: 'Groceries',
+        color: '#00aa88',
+      }),
+    );
+  });
+
+  test('maps missing category relations to Uncategorized', () => {
+    const classified = classifyAll(
+      [
+        {
+          status: 'posted',
+          type: 'expense',
+          amount: '12.50',
+          occurredAt: new Date('2026-12-10T12:00:00+06:00'),
+          sourceWalletId: personalId,
+          destinationWalletId: null,
+          categoryId: 'deleted-category',
+          category: null,
+        },
+      ],
+      personalId,
+      userId,
+    );
+    const analysis = analyzeMonth({
+      classified,
+      month: '2026-12',
+      now: new Date('2026-12-20T12:00:00+06:00'),
+    });
+
+    expect(analysis.categories).toContainEqual(
+      expect.objectContaining({
+        key: 'uncategorized',
+        categoryId: null,
+        name: 'Uncategorized',
+        color: '#9e9e9e',
+      }),
+    );
+  });
+
+  test('keeps Uncategorized last after the top five categories and Other', () => {
+    const categories = Array.from({ length: 6 }, (_, index) => ({
+      id: `category-${index + 1}`,
+      name: `Category ${index + 1}`,
+      color: `#00000${index}`,
+    }));
+    const txns = [
+      ...categories.map((category, index) => ({
+        status: 'posted',
+        type: 'expense',
+        amount: String((categories.length - index) * 100),
+        occurredAt: new Date('2026-12-10T12:00:00+06:00'),
+        sourceWalletId: personalId,
+        categoryId: category.id,
+        category,
+      })),
+      {
+        status: 'posted',
+        type: 'expense',
+        amount: '10000.00',
+        occurredAt: new Date('2026-12-10T12:00:00+06:00'),
+        sourceWalletId: personalId,
+        category: null,
+      },
+    ];
+    const analysis = analyzeMonth({
+      classified: classifyAll(txns, personalId, userId),
+      month: '2026-12',
+      now: new Date('2026-12-20T12:00:00+06:00'),
+    });
+
+    expect(analysis.trends.categoryTrend.categories.map(({ key }) => key)).toEqual([
+      'category-1',
+      'category-2',
+      'category-3',
+      'category-4',
+      'category-5',
+      '__other',
+      'uncategorized',
+    ]);
+    expect(analysis.trends.categoryTrend.categories.slice(-1)[0]).toMatchObject({
+      name: 'Uncategorized',
+      categoryId: null,
+      color: '#9e9e9e',
+    });
+    expect(analysis.trends.categoryTrend.rows.at(-1).__other).toBe(10000);
+  });
+
   test('exposes debt payments in monthly totals', () => {
     expect(
       totalsFor(
@@ -161,7 +417,7 @@ describe('financial-health transaction rules', () => {
     );
   });
 
-  test('flags a significant increase when the category is uncategorized', () => {
+  test('shows an uncategorized hint only when more than 20% is uncategorized', () => {
     const insights = buildInsights({
       isCurrentMonth: false,
       summary: {
@@ -196,7 +452,50 @@ describe('financial-health transaction rules', () => {
     });
 
     expect(insights).toContainEqual(
-      expect.objectContaining({ id: 'uncategorized', flag: true }),
+      expect.objectContaining({
+        id: 'uncategorized',
+        categoryId: null,
+        color: '#9e9e9e',
+      }),
+    );
+    expect(
+      insights.find((insight) => insight.id === 'uncategorized'),
+    ).not.toHaveProperty('flag');
+
+    const belowThreshold = buildInsights({
+      isCurrentMonth: false,
+      summary: {
+        transactionCount: 1,
+        income: 1000,
+        expense: 200,
+        debtPayment: 0,
+        savings: 800,
+        savingsRate: 80,
+      },
+      previous: {
+        basis: 'full_month',
+        expense: 100,
+        expenseChangePercent: 100,
+        debtPayment: 0,
+        debtPaymentChangePercent: null,
+        savingsRate: 80,
+      },
+      history: { hasEnoughHistory: false },
+      projection: null,
+      categories: [
+        {
+          key: 'uncategorized',
+          name: 'Uncategorized',
+          amount: 40,
+          previousAmount: 0,
+          change: 40,
+          changePercent: null,
+          shareOfExpenses: 20,
+        },
+      ],
+    });
+    expect(belowThreshold).not.toContainEqual(
+      expect.objectContaining({ id: 'uncategorized' }),
     );
   });
 });

@@ -6,8 +6,11 @@ import {
   COMPLETED_STATUSES,
   HISTORY_MONTHS,
   TIMEZONE,
+  UNCATEGORIZED_COLOR,
+  UNCATEGORIZED_KEY,
   addMonths,
   analyzeMonth,
+  categoryLabelOf,
   classifyAll,
   fromPaisa,
   monthKeyOf,
@@ -99,49 +102,54 @@ export class FinancialHealthService {
     const personal = allWallets.find((w) => w.userId === userId) || null;
     const others = allWallets.filter((w) => w.userId !== userId);
 
-    let classified = [];
-    let transactionMonths = new Set();
-    if (personal) {
-      const txns = await this.prisma.txn.findMany({
-        where: {
-          occurredAt: {
-            gte: monthStart(
-              addMonths(month, -(HISTORY_MONTHS + SNAPSHOT_BACKFILL_MONTHS)),
-            ),
-            lt: monthStart(addMonths(month, 1)),
+    const txns = await this.prisma.txn.findMany({
+      where: {
+        occurredAt: {
+          gte: monthStart(
+            addMonths(month, -(HISTORY_MONTHS + SNAPSHOT_BACKFILL_MONTHS)),
+          ),
+          lt: monthStart(addMonths(month, 1)),
+        },
+        AND: [
+          {
+            OR: [
+              ...(personal
+                ? [
+                    { sourceWalletId: personal.id },
+                    { destinationWalletId: personal.id },
+                  ]
+                : []),
+              { createdBy: userId, isManual: true },
+            ],
           },
-          AND: [
-            {
-              OR: [
-                { sourceWalletId: personal.id },
-                { destinationWalletId: personal.id },
-              ],
-            },
-            {
-              OR: COMPLETED_STATUSES.map((s) => ({
-                status: { equals: s, mode: 'insensitive' },
-              })),
-            },
-          ],
-        },
-        select: {
-          type: true,
-          amount: true,
-          status: true,
-          recurringPaymentId: true,
-          categoryId: true,
-          occurredAt: true,
-          sourceWalletId: true,
-          destinationWalletId: true,
-          sourceWallet: { select: { userId: true, departmentId: true } },
-          destinationWallet: { select: { userId: true, departmentId: true } },
-        },
-      });
-      transactionMonths = new Set(
-        txns.map((txn) => monthKeyOf(txn.occurredAt)),
-      );
-      classified = classifyAll(txns, personal.id, userId);
-    }
+          {
+            OR: COMPLETED_STATUSES.map((s) => ({
+              status: { equals: s, mode: 'insensitive' },
+            })),
+          },
+        ],
+      },
+      select: {
+        type: true,
+        amount: true,
+        status: true,
+        recurringPaymentId: true,
+        categoryId: true,
+        category: { select: { id: true, name: true, color: true } },
+        occurredAt: true,
+        sourceWalletId: true,
+        destinationWalletId: true,
+        createdBy: true,
+        isManual: true,
+        sourceWallet: { select: { userId: true, departmentId: true } },
+        destinationWallet: { select: { userId: true, departmentId: true } },
+      },
+    });
+    const transactionMonths = new Set(
+      txns.map((txn) => monthKeyOf(txn.occurredAt)),
+    );
+    // A single Prisma OR query returns each matching row once, even if it matches both branches.
+    const classified = classifyAll(txns, personal?.id ?? null, userId);
 
     const analysis = analyzeMonth({ classified, month });
 
@@ -223,10 +231,28 @@ export class FinancialHealthService {
         currentMonthExpensePaisa: current.expense,
       });
       const savingsRate = savingsRateOf(current.income, current.expense);
+      const categoryBreakdown = Object.entries(current.byCategory).map(
+        ([key, amount]) => {
+          const info = current.categoryInfo[key];
+          return {
+            categoryId: info?.categoryId ?? null,
+            name: categoryLabelOf(key, info?.name),
+            color:
+              key === UNCATEGORIZED_KEY
+                ? UNCATEGORIZED_COLOR
+                : info?.color ?? null,
+            amount: taka(amount),
+          };
+        },
+      );
       const data = {
         score: score.score,
         // The current wallet balance is the best available estimate for historical month-end.
-        components: { items: score.components, isEstimate: true },
+        components: {
+          items: score.components,
+          categoryBreakdown,
+          isEstimate: true,
+        },
         income: taka(current.income).toFixed(2),
         expenses: taka(current.expense).toFixed(2),
         debtPayments: taka(current.debtPayment).toFixed(2),
@@ -423,7 +449,9 @@ export class FinancialHealthService {
       },
       categoryBreakdown: a.categories.map((c) => ({
         key: c.key,
+        categoryId: c.categoryId,
         name: c.name,
+        color: c.color,
         amount: taka(c.amount),
         previousAmount: taka(c.previousAmount),
         change: taka(c.change),
@@ -460,14 +488,14 @@ export class FinancialHealthService {
   /** Plain-language rules the numbers were built on, shown in the UI. */
   dataNotes() {
     return [
-      'Only posted or completed transactions touching your personal wallet are counted; pending, failed and rejected transactions are ignored.',
+      'Only posted or completed transactions touching your personal wallet or manually recorded by you without a wallet are counted; pending, failed and rejected transactions are ignored.',
       'Money leaving your personal wallet for another person, a department wallet, or a normal expense counts as an expense.',
       'Money moved between your own wallets is neither income nor expense.',
-      'Transfers from department wallets count as salary income; transfers from another person and deposits are not income.',
+      'Income entries, deposits and payins count as income; incoming transfers from department wallets also count as salary.',
       'Loan disbursements are ignored, and loan repayments count as debt-payment expenses.',
       'Outgoing settlements count as expenses; incoming settlements are ignored.',
       'Shared expenses and IOUs are not counted as loans or debt.',
-      'Transactions without a category are shown as Uncategorized.',
+      'Uncategorized expenses are shown as Uncategorized; a category hint appears only when they exceed 20% of expenses.',
     ];
   }
 }

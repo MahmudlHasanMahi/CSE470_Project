@@ -489,9 +489,10 @@ model LoanDocument {
 
   @@index([loanId])
   @@map("loan_document")
+}
+
 // Savings goals only earmark money ("virtual" allocations). They never move
 // wallet balances. Allocated total = sum of the goal's allocation rows.
-}
 model SavingsGoal {
   id           String    @id @default(uuid())
   userId       String    @map("user_id")

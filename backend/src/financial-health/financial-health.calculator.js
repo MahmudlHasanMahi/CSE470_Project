@@ -1,4 +1,9 @@
 
+import {
+  EXPENSE_TYPES,
+  INCOME_TYPES,
+} from '../transactions/income-expense.service';
+
 export const COMPLETED_STATUSES = ['posted', 'completed'];
 
 // Bangladesh has no daylight saving, so a fixed +6h offset is exact.
@@ -9,11 +14,12 @@ export const TIMEZONE = 'Asia/Dhaka';
 export const HISTORY_MONTHS = 6;
 
 export const UNCATEGORIZED_KEY = 'uncategorized';
+export const UNCATEGORIZED_COLOR = '#9e9e9e';
 
 
 export const categoryKeyOf = (categoryId) => categoryId || UNCATEGORIZED_KEY;
-export const categoryLabelOf = (key) =>
-  key === UNCATEGORIZED_KEY ? 'Uncategorized' : key;
+export const categoryLabelOf = (key, name) =>
+  key === UNCATEGORIZED_KEY || !name ? 'Uncategorized' : name;
 
 /* ───────── Money helpers ───────── */
 
@@ -92,29 +98,70 @@ export const isCompleted = (status) =>
 
 
 export const TYPE_RULES = {
-  expense: 'expense',
+  ...Object.fromEntries(INCOME_TYPES.map((type) => [type, 'income'])),
+  ...Object.fromEntries(EXPENSE_TYPES.map((type) => [type, 'expense'])),
   transfer: 'wallets',
   loan_disbursement: 'ignore',
   loan_repayment: 'debt_payment',
   settlement: 'settlement',
-  deposit: 'ignore', // top-up: only raises the wallet balance (confirmed)
-  payout: 'ignore',
-  payin: 'ignore',
 };
 
+/*
+ * txn kind             | Financial Health
+ * income               | income_entry (Salary category -> salary)
+ * deposit / payin      | income
+ * expense / payout     | expense
+ * department transfer  | income; personal-wallet transfer out -> expense
+ * loan_disbursement    | ignored
+ * loan_repayment       | debt_payment expense
+ * settlement           | expense for sender; otherwise ignored
+ */
 
 export function classifyTxn(txn, personalWalletId, userId) {
   if (!isCompleted(txn.status)) return { kind: 'ignored', reason: 'not_completed' };
 
-  const leaves = txn.sourceWalletId === personalWalletId;
-  const arrives = txn.destinationWalletId === personalWalletId;
-  if (!leaves && !arrives) return { kind: 'ignored', reason: 'unrelated' };
+  const leaves = Boolean(
+    personalWalletId && txn.sourceWalletId === personalWalletId,
+  );
+  const arrives = Boolean(
+    personalWalletId && txn.destinationWalletId === personalWalletId,
+  );
+  const manualEntryWithoutWallet =
+    !txn.sourceWalletId &&
+    !txn.destinationWalletId &&
+    txn.isManual &&
+    txn.createdBy === userId;
+  if (!leaves && !arrives && !manualEntryWithoutWallet)
+    return { kind: 'ignored', reason: 'unrelated' };
   if (leaves && arrives) return { kind: 'ignored', reason: 'same_wallet' };
 
-  const rule = TYPE_RULES[String(txn.type || '').toLowerCase()] || 'ignore';
+  const type = String(txn.type || '').toLowerCase();
+  const rule = TYPE_RULES[type] || 'ignore';
   if (rule === 'ignore') return { kind: 'ignored', reason: 'type_ignored' };
 
-  if (rule === 'expense' || rule === 'debt_payment' || rule === 'settlement') {
+  if (rule === 'income') {
+    if (!manualEntryWithoutWallet && !arrives) {
+      return { kind: 'ignored', reason: 'income_not_to_personal_wallet' };
+    }
+    const salaryCategory =
+      type === 'income' &&
+      String(txn.category?.name || '').trim().toLowerCase() === 'salary';
+    const source = salaryCategory
+      ? 'salary'
+      : type === 'income'
+        ? 'income_entry'
+        : type;
+    return { kind: 'income', source };
+  }
+
+  if (rule === 'expense') {
+    if (manualEntryWithoutWallet || leaves) {
+      return { kind: 'expense', source: 'spend' };
+    }
+    return { kind: 'ignored', reason: 'expense_not_from_personal_wallet' };
+  }
+
+  if (rule === 'debt_payment' || rule === 'settlement') {
     return leaves
       ? {
           kind: 'expense',
@@ -148,7 +195,10 @@ export function classifyAll(txns, personalWalletId, userId) {
       kind: c.kind,
       source: c.source,
       amount: toPaisa(txn.amount),
-      categoryKey: categoryKeyOf(txn.categoryId),
+      categoryId: txn.category?.id ?? null,
+      categoryKey: categoryKeyOf(txn.category?.id),
+      categoryName: txn.category?.name ?? null,
+      categoryColor: txn.category?.color ?? null,
       recurring: Boolean(txn.recurringPaymentId),
       month: monthKeyOf(txn.occurredAt),
       day: dayOfMonth(txn.occurredAt),
@@ -168,6 +218,7 @@ export function totalsFor(classified, month, maxDay = Infinity) {
     recurringExpense: 0, // part of `expense` that came from recurring payments
     count: 0,
     byCategory: {}, // categoryKey -> paisa
+    categoryInfo: {}, // categoryKey -> category id, name and color
     incomeBySource: {}, // source -> paisa
   };
   for (const t of classified) {
@@ -183,6 +234,13 @@ export function totalsFor(classified, month, maxDay = Infinity) {
       if (t.recurring) totals.recurringExpense += t.amount;
       totals.byCategory[t.categoryKey] =
         (totals.byCategory[t.categoryKey] || 0) + t.amount;
+      if (!totals.categoryInfo[t.categoryKey]) {
+        totals.categoryInfo[t.categoryKey] = {
+          categoryId: t.categoryId ?? null,
+          name: t.categoryName ?? null,
+          color: t.categoryColor ?? null,
+        };
+      }
     }
   }
   return totals;
@@ -314,9 +372,15 @@ export function analyzeMonth({ classified, month, now = new Date() }) {
     .map((key) => {
       const amount = current.byCategory[key] || 0;
       const previous = previousComparable.byCategory[key] || 0;
+      const info = current.categoryInfo[key] || previousComparable.categoryInfo[key];
       return {
         key,
-        name: categoryLabelOf(key),
+        categoryId: info?.categoryId ?? null,
+        name: categoryLabelOf(key, info?.name),
+        color:
+          key === UNCATEGORIZED_KEY
+            ? UNCATEGORIZED_COLOR
+            : info?.color ?? null,
         amount,
         previousAmount: previous,
         change: amount - previous,
@@ -342,26 +406,49 @@ export function analyzeMonth({ classified, month, now = new Date() }) {
 
   // Category trend: the 5 biggest categories in the window, the rest as "Other".
   const windowTotals = {};
-  for (const t of trendTotals)
+  const trendCategoryInfo = {};
+  for (const t of trendTotals) {
     for (const [k, v] of Object.entries(t.byCategory)) windowTotals[k] = (windowTotals[k] || 0) + v;
-  const topKeys = Object.entries(windowTotals)
+    Object.assign(trendCategoryInfo, t.categoryInfo);
+  }
+  const realCategoryTotals = Object.entries(windowTotals).filter(
+    ([key]) => key !== UNCATEGORIZED_KEY,
+  );
+  const topKeys = realCategoryTotals
     .sort((a, b) => b[1] - a[1])
     .slice(0, 5)
     .map(([k]) => k);
-  const hasOther = Object.keys(windowTotals).length > topKeys.length;
+  const hasOther = realCategoryTotals.length > topKeys.length;
+  const hasUncategorized = (windowTotals[UNCATEGORIZED_KEY] || 0) > 0;
+  const trendCategory = (key) => {
+    const info = trendCategoryInfo[key];
+    return {
+      key,
+      categoryId: info?.categoryId ?? null,
+      name: categoryLabelOf(key, info?.name),
+      color:
+        key === UNCATEGORIZED_KEY
+          ? UNCATEGORIZED_COLOR
+          : info?.color ?? null,
+    };
+  };
   const categoryTrend = {
     categories: [
-      ...topKeys.map((k) => ({ key: k, name: categoryLabelOf(k) })),
-      ...(hasOther ? [{ key: '__other', name: 'Other categories' }] : []),
+      ...topKeys.map(trendCategory),
+      ...(hasOther
+        ? [{ key: '__other', categoryId: null, name: 'Other', color: null }]
+        : []),
+      ...(hasUncategorized ? [trendCategory(UNCATEGORIZED_KEY)] : []),
     ],
     rows: trendTotals.map((t) => {
       const row = { month: t.key };
       let other = 0;
       for (const [k, v] of Object.entries(t.byCategory)) {
-        if (topKeys.includes(k)) row[k] = v;
+        if (topKeys.includes(k) || k === UNCATEGORIZED_KEY) row[k] = v;
         else other += v;
       }
       for (const k of topKeys) row[k] = row[k] || 0;
+      if (hasUncategorized) row[UNCATEGORIZED_KEY] = row[UNCATEGORIZED_KEY] || 0;
       if (hasOther) row.__other = other;
       return row;
     }),
@@ -411,8 +498,14 @@ const pct = (n) => `${Math.round(Math.abs(n))}%`;
 /** Every sentence below is produced from the numbers in `a`; nothing is canned data. */
 export function buildInsights(a) {
   const out = [];
-  const add = (id, severity, message, flag = false) =>
-    out.push(flag ? { id, severity, message, flag: true } : { id, severity, message });
+  const add = (id, severity, message, flag = false, metadata = {}) =>
+    out.push({
+      id,
+      severity,
+      message,
+      ...metadata,
+      ...(flag ? { flag: true } : {}),
+    });
   const { summary, previous, history, projection, categories } = a;
   const when = a.isCurrentMonth ? 'this month' : 'in this month';
 
@@ -458,29 +551,50 @@ export function buildInsights(a) {
   // 3. Category movements (needs real categories to be meaningful)
   const realCategories = categories.filter((c) => c.key !== UNCATEGORIZED_KEY);
   // A new category has no finite percentage but is still a material increase.
-  const hasSignificantIncrease = categories.some(
+  const hasSignificantIncrease = realCategories.some(
     (c) => c.change > 0 && (c.changePercent === null || c.changePercent > 10),
   );
-  if (categories.length > 0 && realCategories.length === 0) {
-    add('uncategorized', 'info',
-      'Your expenses are not categorized yet, so category-level feedback is not available.',
-      hasSignificantIncrease);
-  } else {
-    const increases = categories.filter((c) => c.change > 0).sort((x, y) => y.change - x.change);
-    const decreases = categories.filter((c) => c.change < 0 && c.previousAmount > 0).sort((x, y) => x.change - y.change);
-    if (increases.length) {
-      const c = increases[0];
-      add('category_up', 'warning',
-        c.changePercent !== null
-          ? `${c.name} spending is up ${pct(c.changePercent)}, your biggest increase.`
-          : `${c.name} is a new spending category ${when} (${formatMoney(c.amount)}).`,
-        hasSignificantIncrease);
-    }
-    if (decreases.length) {
-      const c = decreases[0];
-      add('category_down', 'positive',
-        `Your ${c.name.toLowerCase()} expenses decreased by ${pct(c.changePercent)}.`);
-    }
+  const uncategorized = categories.find((c) => c.key === UNCATEGORIZED_KEY);
+  if (
+    summary.expense > 0 &&
+    uncategorized &&
+    uncategorized.amount * 100 > summary.expense * 20
+  ) {
+    add(
+      'uncategorized',
+      'info',
+      `More than 20% of your expenses are Uncategorized; adding categories will make your spending insights clearer.`,
+      false,
+      { categoryId: null, color: UNCATEGORIZED_COLOR },
+    );
+  }
+  const increases = realCategories
+    .filter((c) => c.change > 0)
+    .sort((x, y) => y.change - x.change);
+  const decreases = realCategories
+    .filter((c) => c.change < 0 && c.previousAmount > 0)
+    .sort((x, y) => x.change - y.change);
+  if (increases.length) {
+    const c = increases[0];
+    add(
+      'category_up',
+      'warning',
+      c.changePercent !== null
+        ? `${c.name} spending is up ${pct(c.changePercent)}, your biggest increase.`
+        : `${c.name} is a new spending category ${when} (${formatMoney(c.amount)}).`,
+      hasSignificantIncrease,
+      { categoryId: c.categoryId, color: c.color },
+    );
+  }
+  if (decreases.length) {
+    const c = decreases[0];
+    add(
+      'category_down',
+      'positive',
+      `Your ${c.name.toLowerCase()} expenses decreased by ${pct(c.changePercent)}.`,
+      false,
+      { categoryId: c.categoryId, color: c.color },
+    );
   }
 
   // 4. Savings rate movement (full previous month vs this month)
