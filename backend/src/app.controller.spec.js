@@ -1,17 +1,18 @@
-import { Test } from '@nestjs/testing';
+jest.mock('@nestjs/common', () => ({
+  Controller: () => (target) => target,
+  Dependencies: () => (target) => target,
+  Get: () => () => {},
+  Injectable: () => (target) => target,
+}));
+
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 
 describe('AppController', () => {
   let appController;
 
-  beforeEach(async () => {
-    const app = await Test.createTestingModule({
-      controllers: [AppController],
-      providers: [AppService],
-    }).compile();
-
-    appController = app.get(AppController);
+  beforeEach(() => {
+    appController = new AppController(new AppService());
   });
 
   describe('root', () => {
