@@ -44,5 +44,6 @@ export function useRefreshFinancialData() {
       queryClient.invalidateQueries({ queryKey: [FINANCIAL_SCENARIOS_KEY, "calculate"] }),
       queryClient.invalidateQueries({ queryKey: ["wallets"] }),
       queryClient.invalidateQueries({ queryKey: ["transactions"] }),
+      queryClient.invalidateQueries({ queryKey: ["categories", "expense-options"] }),
     ]);
 }

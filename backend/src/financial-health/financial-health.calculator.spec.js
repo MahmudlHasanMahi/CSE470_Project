@@ -266,7 +266,7 @@ describe('financial-health transaction rules', () => {
     );
   });
 
-  test('maps missing category relations to Uncategorized', () => {
+  test('maps missing category relations to Others', () => {
     const classified = classifyAll(
       [
         {
@@ -293,13 +293,44 @@ describe('financial-health transaction rules', () => {
       expect.objectContaining({
         key: 'uncategorized',
         categoryId: null,
-        name: 'Uncategorized',
+        name: 'Others',
         color: '#9e9e9e',
       }),
     );
   });
 
-  test('keeps Uncategorized last after the top five categories and Other', () => {
+  test('groups outgoing IOU settlements under Others', () => {
+    const analysis = analyzeMonth({
+      classified: classifyAll(
+        [
+          {
+            status: 'posted',
+            type: 'settlement',
+            amount: '30.00',
+            occurredAt: new Date('2026-12-10T12:00:00+06:00'),
+            sourceWalletId: personalId,
+            destinationWalletId: 'recipient-wallet',
+            category: null,
+          },
+        ],
+        personalId,
+        userId,
+      ),
+      month: '2026-12',
+      now: new Date('2026-12-20T12:00:00+06:00'),
+    });
+
+    expect(analysis.categories).toContainEqual(
+      expect.objectContaining({
+        key: 'uncategorized',
+        categoryId: null,
+        name: 'Others',
+        amount: 3000,
+      }),
+    );
+  });
+
+  test('keeps Others last after the top five categories and Other', () => {
     const categories = Array.from({ length: 6 }, (_, index) => ({
       id: `category-${index + 1}`,
       name: `Category ${index + 1}`,
@@ -340,7 +371,7 @@ describe('financial-health transaction rules', () => {
       'uncategorized',
     ]);
     expect(analysis.trends.categoryTrend.categories.slice(-1)[0]).toMatchObject({
-      name: 'Uncategorized',
+      name: 'Others',
       categoryId: null,
       color: '#9e9e9e',
     });
@@ -441,7 +472,7 @@ describe('financial-health transaction rules', () => {
       categories: [
         {
           key: 'uncategorized',
-          name: 'Uncategorized',
+          name: 'Others',
           amount: 200,
           previousAmount: 100,
           change: 100,
@@ -485,7 +516,7 @@ describe('financial-health transaction rules', () => {
       categories: [
         {
           key: 'uncategorized',
-          name: 'Uncategorized',
+          name: 'Others',
           amount: 40,
           previousAmount: 0,
           change: 40,

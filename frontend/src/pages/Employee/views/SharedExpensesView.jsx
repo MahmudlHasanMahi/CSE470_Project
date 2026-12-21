@@ -376,6 +376,7 @@ export default function SharedExpensesView() {
   const [settleAmount, setSettleAmount] = useState("");
   const [settleMethod, setSettleMethod] = useState("wallet");
   const [selectedWalletId, setSelectedWalletId] = useState("");
+  const [expenseWalletId, setExpenseWalletId] = useState("");
   const [expenseOpen, setExpenseOpen] = useState(false);
   const [expenseForm, setExpenseForm] = useState(expenseFormDefaults);
   const [expensePeople, setExpensePeople] = useState(EMPTY_LIST);
@@ -451,6 +452,9 @@ export default function SharedExpensesView() {
     settleAmountCents <= balanceAmountCents;
   const wallet = activeWallets.find((item) => item.id === selectedWalletId) ||
     activeWallets[0];
+  const expenseWallet =
+    activeWallets.find((item) => item.id === expenseWalletId) ||
+    (expenseWalletId ? null : activeWallets[0]);
 
   const openSettleDialog = (balance) => {
     setSettleBalanceRow(balance);
@@ -512,6 +516,10 @@ export default function SharedExpensesView() {
       toast.error("Custom shares must add up exactly to the total.");
       return;
     }
+    if (!expenseWallet) {
+      toast.error("Choose an active personal wallet for this expense.");
+      return;
+    }
 
     const customAmountsForApi =
       expenseForm.splitMethod === "custom"
@@ -523,6 +531,7 @@ export default function SharedExpensesView() {
       {
         title: expenseForm.title.trim(),
         totalAmount: expenseForm.totalAmount.trim(),
+        walletId: expenseWallet.id,
         participantIds: selectedIds,
         splitMethod: expenseForm.splitMethod,
         ...(customAmountsForApi ? { customAmounts: customAmountsForApi } : {}),
@@ -535,7 +544,7 @@ export default function SharedExpensesView() {
           setExpenseForm(expenseFormDefaults());
           setExpensePeople(EMPTY_LIST);
           setCustomAmounts({});
-          toast.success("Shared expense added.");
+          toast.success("Shared expense recorded; wallet debited.");
         },
         onError: (error) =>
           toast.error(
@@ -671,6 +680,7 @@ export default function SharedExpensesView() {
                 setExpenseForm(expenseFormDefaults());
                 setExpensePeople(EMPTY_LIST);
                 setCustomAmounts({});
+                setExpenseWalletId(activeWallets[0]?.id || "");
                 setExpenseOpen(true);
               }}
             >
@@ -1058,6 +1068,36 @@ export default function SharedExpensesView() {
                   fullWidth
                 />
               </Stack>
+              {walletsQuery.isLoading ? (
+                <Caption>Loading active personal wallets…</Caption>
+              ) : walletsQuery.error ? (
+                <Alert severity="error">
+                  {apiErrorMessage(
+                    walletsQuery.error,
+                    "Could not load your wallets.",
+                  )}
+                </Alert>
+              ) : activeWallets.length > 0 ? (
+                <TextField
+                  select
+                  label="Paid from wallet"
+                  value={expenseWallet?.id || ""}
+                  onChange={(event) => setExpenseWalletId(event.target.value)}
+                  required
+                  fullWidth
+                >
+                  {activeWallets.map((item) => (
+                    <MenuItem key={item.id} value={item.id}>
+                      {item.name} · {formatTaka(item.balance)}
+                    </MenuItem>
+                  ))}
+                </TextField>
+              ) : (
+                <Alert severity="warning">
+                  Create an active personal wallet before recording a shared
+                  expense.
+                </Alert>
+              )}
               <PersonPicker
                 multiple
                 label="People sharing this expense"
@@ -1210,6 +1250,9 @@ export default function SharedExpensesView() {
                 totalCents <= 0 ||
                 !expenseForm.expenseDate ||
                 expensePeople.length === 0 ||
+                !expenseWallet ||
+                walletsQuery.isLoading ||
+                Boolean(walletsQuery.error) ||
                 (expenseForm.splitMethod === "custom" && !customIsExact)
               }
             >

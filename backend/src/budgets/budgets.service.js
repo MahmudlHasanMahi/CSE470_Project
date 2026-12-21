@@ -93,7 +93,7 @@ export class BudgetsService {
       const key = t.categoryId || 'uncategorized';
       const prev = spentByCategory.get(key) || {
         amount: new Prisma.Decimal(0),
-        category: t.category || { id: null, name: 'Uncategorized', color: '#6B6080' },
+        category: t.category || { id: null, name: 'Others', color: '#6B6080' },
       };
       prev.amount = prev.amount.add(new Prisma.Decimal(t.amount));
       spentByCategory.set(key, prev);

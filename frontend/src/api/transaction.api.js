@@ -60,6 +60,7 @@ function useInvalidateAfterTransaction() {
     queryClient.invalidateQueries({ queryKey: ["wallets"] });
     queryClient.invalidateQueries({ queryKey: ["wallet"] });
     queryClient.invalidateQueries({ queryKey: ["budgets"] });
+    queryClient.invalidateQueries({ queryKey: ["categories", "expense-options"] });
   };
 }
 

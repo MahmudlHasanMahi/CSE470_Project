@@ -171,7 +171,7 @@ export default function FinancialHealthView() {
               id: "uncategorized",
               severity: "info",
               message:
-                "More than 20% of your expenses are Uncategorized; adding categories will make your spending insights clearer.",
+                "More than 20% of your expenses fall under Others; adding categories will make your spending insights clearer.",
               flag: false,
             },
           ]

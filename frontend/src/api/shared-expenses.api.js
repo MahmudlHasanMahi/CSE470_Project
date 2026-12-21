@@ -93,6 +93,7 @@ export function useBalanceDetails(counterpartyId, enabled = true) {
 
 export function useCreateSharedExpense() {
   const queryClient = useQueryClient();
+  const refreshFinancialData = useRefreshFinancialData();
   return useMutation({
     mutationFn: async (body) =>
       (await api.post("/shared-expenses", body)).data,
@@ -100,6 +101,9 @@ export function useCreateSharedExpense() {
       await Promise.all([
         invalidateBalances(queryClient),
         invalidateExpenses(queryClient),
+        refreshFinancialData(),
+        queryClient.invalidateQueries({ queryKey: ["reports"] }),
+        queryClient.invalidateQueries({ queryKey: ["budgets"] }),
       ]);
     },
   });

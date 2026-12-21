@@ -858,7 +858,7 @@ export class TransactionsService {
       }
 
       const catKey = t.category?.id || 'uncategorized';
-      const catName = t.category?.name || 'Uncategorized';
+      const catName = t.category?.name || 'Others';
       const catColor = t.category?.color || '#6B6080';
 
       if (!byCategory.has(catKey)) {

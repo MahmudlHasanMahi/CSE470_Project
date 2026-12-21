@@ -99,8 +99,16 @@ export class FinancialHealthService {
     const month = this.resolveMonth(monthParam);
 
     const allWallets = await this.walletsService.findForUser(userId);
-    const personal = allWallets.find((w) => w.userId === userId) || null;
-    const others = allWallets.filter((w) => w.userId !== userId);
+    const personalWallets = allWallets.filter(
+      (wallet) => wallet.userId === userId && !wallet.departmentId,
+    );
+    const personalWalletIds = new Set(
+      personalWallets.map((wallet) => wallet.id),
+    );
+    const personal = personalWallets[0] || null;
+    const others = allWallets.filter(
+      (wallet) => !personalWalletIds.has(wallet.id),
+    );
 
     const txns = await this.prisma.txn.findMany({
       where: {
@@ -113,12 +121,10 @@ export class FinancialHealthService {
         AND: [
           {
             OR: [
-              ...(personal
-                ? [
-                    { sourceWalletId: personal.id },
-                    { destinationWalletId: personal.id },
-                  ]
-                : []),
+              ...personalWallets.flatMap(({ id }) => [
+                { sourceWalletId: id },
+                { destinationWalletId: id },
+              ]),
               { createdBy: userId, isManual: true },
             ],
           },
@@ -149,21 +155,28 @@ export class FinancialHealthService {
       txns.map((txn) => monthKeyOf(txn.occurredAt)),
     );
     // A single Prisma OR query returns each matching row once, even if it matches both branches.
-    const classified = classifyAll(txns, personal?.id ?? null, userId);
+    const classified = classifyAll(txns, personalWalletIds, userId);
 
     const analysis = analyzeMonth({ classified, month });
+    const personalBalancePaisa = personalWallets.reduce(
+      (sum, wallet) => sum + toPaisa(wallet.balance),
+      0,
+    );
 
     return {
       month,
       analysis,
       classified,
       transactionMonths,
-      balance: personal ? toPaisa(personal.balance) : 0,
+      balance: personalBalancePaisa,
       wallets: {
         personal: personal && {
           id: personal.id,
-          name: personal.name,
-          balance: taka(toPaisa(personal.balance)),
+          name:
+            personalWallets.length > 1
+              ? 'All personal wallets'
+              : personal.name,
+          balance: taka(personalBalancePaisa),
           currency: personal.currency,
           status: personal.status,
         },
@@ -495,7 +508,7 @@ export class FinancialHealthService {
       'Loan disbursements are ignored, and loan repayments count as debt-payment expenses.',
       'Outgoing settlements count as expenses; incoming settlements are ignored.',
       'Shared expenses and IOUs are not counted as loans or debt.',
-      'Uncategorized expenses are shown as Uncategorized; a category hint appears only when they exceed 20% of expenses.',
+      'Expenses without a category are grouped under Others; a category hint appears only when they exceed 20% of expenses.',
     ];
   }
 }
