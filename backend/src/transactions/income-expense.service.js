@@ -131,7 +131,9 @@ export class IncomeExpenseService {
   }
 
   parseMethod(value) {
-    const method = String(value ?? '').trim().toLowerCase();
+    const method = String(value ?? '')
+      .trim()
+      .toLowerCase();
     if (!PAYMENT_METHODS.includes(method)) {
       throw new BadRequestException(
         `paymentMethod must be one of: ${PAYMENT_METHODS.join(', ')}`,
@@ -141,17 +143,24 @@ export class IncomeExpenseService {
   }
 
   parseEntryDate(value) {
-    const key = value === undefined || value === null || value === '' ? dhakaToday() : value;
+    const key =
+      value === undefined || value === null || value === ''
+        ? dhakaToday()
+        : value;
     parseDateKey(key, 'date');
-    if (key > dhakaToday()) throw new BadRequestException('date cannot be in the future');
-    if (key < EARLIEST_DATE) throw new BadRequestException('date is too far in the past');
+    if (key > dhakaToday())
+      throw new BadRequestException('date cannot be in the future');
+    if (key < EARLIEST_DATE)
+      throw new BadRequestException('date is too far in the past');
     return key;
   }
 
   parseDescription(value) {
     const text = String(value ?? '').trim();
     if (text.length > MAX_DESCRIPTION) {
-      throw new BadRequestException(`description must be ${MAX_DESCRIPTION} characters or fewer`);
+      throw new BadRequestException(
+        `description must be ${MAX_DESCRIPTION} characters or fewer`,
+      );
     }
     return text || null;
   }
@@ -163,7 +172,9 @@ export class IncomeExpenseService {
     });
     if (!category) throw new BadRequestException('Category not found');
     if (category.type !== type) {
-      throw new BadRequestException(`Category "${category.name}" is not an ${type} category`);
+      throw new BadRequestException(
+        `Category "${category.name}" is not an ${type} category`,
+      );
     }
     return category;
   }
@@ -189,9 +200,13 @@ export class IncomeExpenseService {
 
     if (query.type) {
       if (query.type === 'income') and.push({ type: { in: INCOME_TYPES } });
-      else if (query.type === 'expense') and.push({ type: { in: EXPENSE_TYPES } });
+      else if (query.type === 'expense')
+        and.push({ type: { in: EXPENSE_TYPES } });
       else if (query.type === 'transfer') and.push({ type: 'transfer' });
-      else throw new BadRequestException('type must be income, expense or transfer');
+      else
+        throw new BadRequestException(
+          'type must be income, expense or transfer',
+        );
     }
 
     if (query.from) {
@@ -208,7 +223,10 @@ export class IncomeExpenseService {
 
     if (query.categoryId) {
       and.push({
-        categoryId: query.categoryId === 'uncategorized' ? null : String(query.categoryId),
+        categoryId:
+          query.categoryId === 'uncategorized'
+            ? null
+            : String(query.categoryId),
       });
     }
 
@@ -276,15 +294,26 @@ export class IncomeExpenseService {
     const method = this.parseMethod(body.paymentMethod);
     const dateKey = this.parseEntryDate(body.date);
     const description = this.parseDescription(body.description);
-    const category = await this.findUsableCategory(userId, body.categoryId, type);
-    const recurringPaymentId = await this.findOwnRecurring(userId, body.recurringPaymentId);
+    const category = await this.findUsableCategory(
+      userId,
+      body.categoryId,
+      type,
+    );
+    const recurringPaymentId = await this.findOwnRecurring(
+      userId,
+      body.recurringPaymentId,
+    );
 
     const walletId = body.walletId ? String(body.walletId) : null;
     if (method === 'wallet' && !walletId) {
-      throw new BadRequestException('Choose the wallet this entry was paid from or into');
+      throw new BadRequestException(
+        'Choose the wallet this entry was paid from or into',
+      );
     }
     if (method !== 'wallet' && walletId) {
-      throw new BadRequestException('walletId is only allowed when paymentMethod is "wallet"');
+      throw new BadRequestException(
+        'walletId is only allowed when paymentMethod is "wallet"',
+      );
     }
 
     if (!walletId) {
@@ -310,7 +339,9 @@ export class IncomeExpenseService {
     // Wallet-linked entries move real money, so they are recorded at the
     // moment they happen (daily/monthly wallet limits depend on it).
     if (dateKey !== dhakaToday()) {
-      throw new BadRequestException('Wallet payments can only be recorded for today');
+      throw new BadRequestException(
+        'Wallet payments can only be recorded for today',
+      );
     }
 
     if (type === 'expense') {
@@ -342,7 +373,8 @@ export class IncomeExpenseService {
       },
     });
     if (!wallet) throw new NotFoundException('Wallet not found');
-    if (wallet.status !== 'active') throw new BadRequestException('Wallet is not active');
+    if (wallet.status !== 'active')
+      throw new BadRequestException('Wallet is not active');
 
     const txn = await this.prisma.$transaction(async (tx) => {
       await tx.wallet.update({
@@ -393,14 +425,19 @@ export class IncomeExpenseService {
     if (walletLinked) {
       // Money already moved; only labels may change. To change the amount,
       // delete the entry (which reverses the wallet) and record it again.
-      const blocked = ['type', 'amount', 'date', 'paymentMethod', 'walletId'].filter(
-        (key) => has(body, key) && body[key] !== undefined,
-      );
+      const blocked = [
+        'type',
+        'amount',
+        'date',
+        'paymentMethod',
+        'walletId',
+      ].filter((key) => has(body, key) && body[key] !== undefined);
       const changed = blocked.filter((key) => {
         if (key === 'type') return body.type !== currentType;
         if (key === 'amount') return !dec(body.amount).eq(txn.amount);
         if (key === 'date') return body.date !== dhakaDateKey(txn.occurredAt);
-        if (key === 'paymentMethod') return String(body.paymentMethod).toLowerCase() !== 'wallet';
+        if (key === 'paymentMethod')
+          return String(body.paymentMethod).toLowerCase() !== 'wallet';
         return true;
       });
       if (changed.length) {
@@ -416,7 +453,8 @@ export class IncomeExpenseService {
     if (!walletLinked) {
       if (has(body, 'type')) data.type = type;
       if (has(body, 'amount')) data.amount = parsePositiveAmount(body.amount);
-      if (has(body, 'date')) data.occurredAt = dhakaNoon(this.parseEntryDate(body.date));
+      if (has(body, 'date'))
+        data.occurredAt = dhakaNoon(this.parseEntryDate(body.date));
       if (has(body, 'paymentMethod')) {
         const method = this.parseMethod(body.paymentMethod);
         if (method === 'wallet') {
@@ -428,17 +466,27 @@ export class IncomeExpenseService {
       }
     }
 
-    if (has(body, 'description')) data.description = this.parseDescription(body.description);
+    if (has(body, 'description'))
+      data.description = this.parseDescription(body.description);
 
     // The category must exist and match the (possibly new) type.
-    const categoryId = has(body, 'categoryId') ? body.categoryId : txn.categoryId;
+    const categoryId = has(body, 'categoryId')
+      ? body.categoryId
+      : txn.categoryId;
     if (has(body, 'categoryId') || has(body, 'type')) {
-      data.categoryId = (await this.findUsableCategory(userId, categoryId, type)).id;
+      data.categoryId = (
+        await this.findUsableCategory(userId, categoryId, type)
+      ).id;
     }
 
     if (has(body, 'recurringPaymentId')) {
-      data.recurringPaymentId = await this.findOwnRecurring(userId, body.recurringPaymentId);
+      data.recurringPaymentId = await this.findOwnRecurring(
+        userId,
+        body.recurringPaymentId,
+      );
     }
+
+    
 
     const updated = await this.prisma.txn.update({
       where: { id: txn.id },
@@ -480,4 +528,3 @@ export class IncomeExpenseService {
     return { deleted: true, id: txn.id, walletId };
   }
 }
-

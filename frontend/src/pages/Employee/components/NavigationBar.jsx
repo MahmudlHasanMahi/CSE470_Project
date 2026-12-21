@@ -31,12 +31,10 @@ import MonitorHeartRounded from "@mui/icons-material/MonitorHeartRounded";
 import ScienceRounded from "@mui/icons-material/ScienceRounded";
 import PersonRounded from "@mui/icons-material/PersonRounded";
 import LogoutRounded from "@mui/icons-material/LogoutRounded";
-import GroupsRounded from "@mui/icons-material/GroupsRounded";
 import CorporateFareRounded from "@mui/icons-material/CorporateFareRounded";
 import AdminPanelSettingsRounded from "@mui/icons-material/AdminPanelSettingsRounded";
 import HistoryRounded from "@mui/icons-material/HistoryRounded";
 import SavingsRounded from "@mui/icons-material/SavingsRounded";
-import PaymentsRounded from "@mui/icons-material/PaymentsRounded";
 import AssessmentRounded from "@mui/icons-material/AssessmentRounded";
 import DonutSmallRounded from "@mui/icons-material/DonutSmallRounded";
 import { Caption, lineColor } from "./SharedUI.jsx";
@@ -60,7 +58,11 @@ const EMPLOYEE_NAV_GROUPS = [
     items: [
       { id: "wallets", label: "Wallets", Icon: AccountBalanceWalletRounded },
       { id: "transactions", label: "Transactions", Icon: SwapHorizRounded },
-      { id: "income-expense", label: "Income & Expenses", Icon: PaymentsRounded },
+      {
+        id: "income-expense",
+        label: "Income & Expenses",
+        Icon: PaymentsRounded,
+      },
       { id: "analytics", label: "Spending Analysis", Icon: InsightsRounded },
       { id: "budgets", label: "Monthly Budgets", Icon: PieChartRounded },
       { id: "savings", label: "Savings Goals", Icon: SavingsRounded },
@@ -126,9 +128,17 @@ const MANAGER_NAV_GROUPS = [
     items: [
       { id: "wallets", label: "Wallets", Icon: AccountBalanceWalletRounded },
       { id: "transactions", label: "Transactions", Icon: SwapHorizRounded },
-      { id: "income-expense", label: "Income & Expenses", Icon: PaymentsRounded },
+      {
+        id: "income-expense",
+        label: "Income & Expenses",
+        Icon: PaymentsRounded,
+      },
       { id: "analytics", label: "Spending Analysis", Icon: InsightsRounded },
-      { id: "monthly-budgets", label: "My Monthly Budgets", Icon: DonutSmallRounded },
+      {
+        id: "monthly-budgets",
+        label: "My Monthly Budgets",
+        Icon: DonutSmallRounded,
+      },
       {
         id: "approvals",
         label: "Approvals",
@@ -147,7 +157,11 @@ const MANAGER_NAV_GROUPS = [
     items: [
       { id: "departments", label: "Departments", Icon: CorporateFareRounded },
       { id: "members", label: "Members & Employees", Icon: GroupsRounded },
-      { id: "roles", label: "Roles & Permissions", Icon: AdminPanelSettingsRounded },
+      {
+        id: "roles",
+        label: "Roles & Permissions",
+        Icon: AdminPanelSettingsRounded,
+      },
     ],
   },
   {
