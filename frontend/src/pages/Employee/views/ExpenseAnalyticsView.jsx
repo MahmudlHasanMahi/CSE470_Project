@@ -407,7 +407,12 @@ export function ExpenseAnalyticsView() {
   const { data, isPending, isError, error, refetch, isFetching, isPlaceholderData } =
     useExpenseAnalytics(month);
 
-  const rows = useMemo(() => data?.categories || [], [data]);
+  // Two categories can share a name (e.g. a default and a custom "Food"),
+  // so rows are keyed by category id, not by name.
+  const rows = useMemo(
+    () => (data?.categories || []).map((r) => ({ ...r, rowId: r.categoryId ?? "uncategorized" })),
+    [data],
+  );
   const trend = data?.monthlyTrend || [];
   const spentRows = rows.filter((r) => r.amount > 0);
   const top = spentRows[0];
@@ -587,7 +592,7 @@ export function ExpenseAnalyticsView() {
                         stroke={palette.background.paper}
                         strokeWidth={spentRows.length > 1 ? 2 : 0}
                       >
-                        {spentRows.map((r) => <Cell key={r.name} fill={r.color} />)}
+                        {spentRows.map((r) => <Cell key={r.rowId} fill={r.color} />)}
                       </Pie>
                       <Tooltip
                         {...chart.tooltip}
@@ -608,7 +613,7 @@ export function ExpenseAnalyticsView() {
                 {/* Legend */}
                 <Box sx={{ display: "grid", gap: 0.75, maxHeight: 230, overflowY: "auto", pr: 0.5 }}>
                   {spentRows.map((r) => (
-                    <Box key={r.name} sx={{ display: "grid", gridTemplateColumns: "auto 1fr auto", alignItems: "center", gap: 1, py: 0.5, borderBottom: 1, borderColor: lineColor }}>
+                    <Box key={r.rowId} sx={{ display: "grid", gridTemplateColumns: "auto 1fr auto", alignItems: "center", gap: 1, py: 0.5, borderBottom: 1, borderColor: lineColor }}>
                       <Dot color={r.color} />
                       <Typography variant="body2" fontWeight={600} noWrap>{r.name}</Typography>
                       <Box sx={{ textAlign: "right" }}>
@@ -677,7 +682,7 @@ export function ExpenseAnalyticsView() {
         ) : tableRows.length === 0 ? (
           <EmptyState title="No matching categories" description="Try a different search." />
         ) : (
-          <DataTable columns={columns} rows={tableRows} rowKey="name" sort={sort} onSort={onSort} minWidth={760} />
+          <DataTable columns={columns} rows={tableRows} rowKey="rowId" sort={sort} onSort={onSort} minWidth={760} />
         )}
       </Panel>
 
