@@ -930,22 +930,12 @@ export default function SharedExpensesView() {
                       "Could not load your wallet.",
                     )}
                   </Alert>
-                ) : wallet ? (
-                  <Tile>
-                    <Typography variant="body2" fontWeight={600}>
-                      I received it manually
-                    </Typography>
-                    <Caption block sx={{ mt: 0.35 }}>
-                      Your {wallet.name} wallet will be credited; the payer's
-                      first active personal wallet will be debited.
-                    </Caption>
-                  </Tile>
-                ) : (
+                ) : !wallet ? (
                   <Alert severity="warning">
                     Both users need an active personal wallet to record this
                     payment.
                   </Alert>
-                )
+                ) : null
               )}
               <TextField
                 autoFocus
