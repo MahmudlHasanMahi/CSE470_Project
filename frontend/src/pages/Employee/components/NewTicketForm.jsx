@@ -16,9 +16,10 @@ export default function NewTicketForm({ onCreated, onCancel }) {
   const { data: transactions = [] } = useSupportTransactions(showTxn);
   const isDispute = form.category === "TRANSACTION_DISPUTE";
   const fileTooBig = Boolean(file && file.size > MAX_FILE);
+  const messageLength = form.message.trim().length;
   const canSend =
     form.subject.trim().length >= 3 &&
-    form.message.trim().length >= 10 &&
+    messageLength >= 10 &&
     (!isDispute || form.txnReference) &&
     !fileTooBig;
 
@@ -94,7 +95,9 @@ export default function NewTicketForm({ onCreated, onCancel }) {
           value={form.message}
           onChange={set("message")}
           inputProps={{ maxLength: 2000 }}
-          helperText={`${form.message.length}/2000`}
+          helperText={`${messageLength}/2000${
+            messageLength < 10 ? " · enter at least 10 non-space characters" : ""
+          }`}
         />
 
         <Box>
