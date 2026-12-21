@@ -74,7 +74,12 @@ export class UsersService {
         select: {
           id: true,
           name: true,
-          wallet: { select: { id: true, name: true, status: true } },
+          wallets: {
+            where: { status: 'active' },
+            orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+            take: 1,
+            select: { id: true, name: true, status: true },
+          },
         },
         orderBy: { name: 'asc' },
       }),
@@ -100,7 +105,10 @@ export class UsersService {
         ...employee,
         departmentName: department?.name || 'Unassigned',
       })),
-      departments,
+      departments: departments.map(({ wallets, ...department }) => ({
+        ...department,
+        wallet: wallets[0] || null,
+      })),
     };
   }
 

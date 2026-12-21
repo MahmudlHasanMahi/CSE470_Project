@@ -134,9 +134,8 @@ export function TransactionApprovalsView() {
                     </Box>
                     <Caption block sx={{ mt: 0.25 }}>
                       Requested by{" "}
-                      <strong>{item.creator?.name ?? "—"}</strong>
-                      {item.creator?.email ? ` (${item.creator.email})` : ""}{" "}
-                      · {item.source?.name ?? "—"} →{" "}
+                      <strong>{item.creator?.name ?? "—"}</strong> ·{" "}
+                      {item.source?.name ?? "—"} →{" "}
                       {item.destination?.name ?? "—"} ·{" "}
                       {formatDate(item.createdAt)}
                     </Caption>

@@ -2,10 +2,10 @@
 -- Extends the existing "recurring_payments" table (auto-pay feature) with
 -- additive, defaulted columns so existing rows and endpoints keep working,
 -- and links txn.recurring_payment_id to it.
+-- category_id and its relation were added by recurring_payee_support.
 
 -- AlterTable
-ALTER TABLE "recurring_payments" ADD COLUMN     "category_id" TEXT,
-ADD COLUMN     "description" TEXT,
+ALTER TABLE "recurring_payments" ADD COLUMN     "description" TEXT,
 ADD COLUMN     "is_active" BOOLEAN NOT NULL DEFAULT true,
 ADD COLUMN     "type" TEXT NOT NULL DEFAULT 'expense';
 
@@ -26,6 +26,3 @@ CREATE INDEX "recurring_payments_user_id_is_active_idx" ON "recurring_payments"(
 
 -- AddForeignKey
 ALTER TABLE "txn" ADD CONSTRAINT "txn_recurring_payment_id_fkey" FOREIGN KEY ("recurring_payment_id") REFERENCES "recurring_payments"("id") ON DELETE SET NULL ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "recurring_payments" ADD CONSTRAINT "recurring_payments_category_id_fkey" FOREIGN KEY ("category_id") REFERENCES "category"("id") ON DELETE SET NULL ON UPDATE CASCADE;

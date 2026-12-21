@@ -164,13 +164,21 @@ export class LedgerService {
 
     const department = await this.prisma.department.findUnique({
       where: { id: departmentId },
-      include: { wallet: true },
+      include: {
+        wallets: {
+          where: { status: 'active' },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          take: 1,
+        },
+      },
     });
     if (!department) throw new NotFoundException('Department not found');
     if (!isAdmin && department.managerId !== userId) {
       throw new ForbiddenException('You can only pay from your own department wallet');
     }
-    if (!department.wallet || department.wallet.status !== 'active') {
+    // Use the oldest active wallet as the legacy default for department payments.
+    const departmentWallet = department.wallets[0];
+    if (!departmentWallet) {
       throw new BadRequestException('The department needs an active wallet');
     }
 
@@ -203,7 +211,7 @@ export class LedgerService {
 
     return this.prisma.$transaction(async (tx) => {
       const debit = await tx.wallet.updateMany({
-        where: { id: department.wallet.id, status: 'active', balance: { gte: amount } },
+        where: { id: departmentWallet.id, status: 'active', balance: { gte: amount } },
         data: { balance: { decrement: amount } },
       });
       if (!debit.count) throw new BadRequestException('Insufficient department wallet balance');
@@ -222,7 +230,7 @@ export class LedgerService {
           amount,
           status: 'posted',
           paymentMethod: paymentMethod.replace(/ /g, '_'),
-          sourceWalletId: department.wallet.id,
+          sourceWalletId: departmentWallet.id,
           destinationWalletId: employee ? employee.wallet.id : null,
           description,
           createdBy: userId,

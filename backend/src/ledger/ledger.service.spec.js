@@ -196,7 +196,10 @@ describe('LedgerService.sendPayment', () => {
         findUnique: jest.fn().mockResolvedValue({
           id: 'dept-1',
           managerId: 'manager-1',
-          wallet: { id: 'dept-wallet', status: 'active' },
+          wallets: [
+            { id: 'dept-wallet', status: 'active' },
+            { id: 'other-dept-wallet', status: 'active' },
+          ],
         }),
       },
       category: { findFirst: jest.fn().mockResolvedValue({ id: 'payroll' }) },
