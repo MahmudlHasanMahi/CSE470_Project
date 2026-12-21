@@ -105,19 +105,69 @@ export class WalletsService {
     });
   }
 
-  async listTransferTargets(userId) {
+  async listTransferTargets(userId, query = '') {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { departmentId: true },
+      select: {
+        departmentId: true,
+        role: { select: { name: true } },
+      },
     });
+
+    const canSeePersonal = ['manager', 'org_admin'].includes(
+      user?.role?.name,
+    );
+    const search = typeof query === 'string' ? query.trim() : '';
+
+    const otherDepartmentWallets = {
+      type: 'Department',
+      departmentId: { not: null },
+      ...(user?.departmentId
+        ? { NOT: { departmentId: user.departmentId } }
+        : {}),
+    };
 
     const wallets = await this.prisma.wallet.findMany({
       where: {
         status: 'active',
-        type: 'Department',
-        departmentId: { not: null },
-        ...(user?.departmentId
-          ? { NOT: { departmentId: user.departmentId } }
+        ...(canSeePersonal
+          ? {
+              OR: [
+                { type: 'Personal', userId: { not: userId } },
+                otherDepartmentWallets,
+              ],
+            }
+          : otherDepartmentWallets),
+        ...(search
+          ? {
+              AND: [
+                {
+                  OR: [
+                    { name: { contains: search, mode: 'insensitive' } },
+                    { id: { contains: search, mode: 'insensitive' } },
+                    {
+                      department: {
+                        is: {
+                          name: { contains: search, mode: 'insensitive' },
+                        },
+                      },
+                    },
+                    {
+                      user: {
+                        is: { name: { contains: search, mode: 'insensitive' } },
+                      },
+                    },
+                    {
+                      user: {
+                        is: {
+                          email: { contains: search, mode: 'insensitive' },
+                        },
+                      },
+                    },
+                  ],
+                },
+              ],
+            }
           : {}),
       },
       select: {
@@ -128,8 +178,10 @@ export class WalletsService {
         currency: true,
         departmentId: true,
         department: { select: { name: true } },
+        user: { select: { name: true, email: true } },
       },
       orderBy: { name: 'asc' },
+      take: search ? 20 : 5,
     });
 
     return wallets.map((wallet) => ({
@@ -140,6 +192,8 @@ export class WalletsService {
       currency: wallet.currency,
       departmentId: wallet.departmentId,
       department: wallet.department?.name ?? null,
+      ownerName: wallet.user?.name ?? null,
+      ownerEmail: wallet.user?.email ?? null,
     }));
   }
 
@@ -369,6 +423,7 @@ export class WalletsService {
       where: { id: walletId },
       select: {
         id: true,
+        type: true,
         userId: true,
         departmentId: true,
         department: { select: { name: true } },
@@ -495,6 +550,12 @@ export class WalletsService {
       userId,
       walletId,
     );
+
+    if (wallet.type !== 'Department') {
+      throw new BadRequestException(
+        'Members can only be added to departmental wallets',
+      );
+    }
 
     const memberUserId =
       typeof body?.userId === 'string' ? body.userId.trim() : '';

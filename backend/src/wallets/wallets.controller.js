@@ -8,6 +8,7 @@ import {
   Body,
   Post,
   Patch,
+  Query,
 } from '@nestjs/common';
 import { WalletsService } from './wallets.service';
 import { TransactionsService } from '../transactions/transactions.service';
@@ -91,9 +92,9 @@ export class WalletsController {
     return this.walletsService.topUp(req.user.id, id, body?.amount);
   }
   @Get('transfer-targets')
-  @Bind(Req())
-  listTransferTargets(req) {
-    return this.walletsService.listTransferTargets(req.user.id);
+  @Bind(Req(), Query('q'))
+  listTransferTargets(req, q) {
+    return this.walletsService.listTransferTargets(req.user.id, q);
   }
   @Get(':id')
   @Bind(Param('id'), Req())

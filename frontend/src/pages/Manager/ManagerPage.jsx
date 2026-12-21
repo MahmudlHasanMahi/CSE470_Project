@@ -245,6 +245,8 @@ export default function ManagerPage() {
           <Route path="ledger" element={<LedgerPage />} />
           <Route path="team-ledger" element={<TeamLedgerPage />} />
           <Route path="recurring" element={<RecurringPage />} />
+          <Route path="due-alerts" element={<DueAlertsPage />} />
+          <Route path="support" element={<SupportPage />} />
           <Route
             path="departments"
             element={

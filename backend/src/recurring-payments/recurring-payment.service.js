@@ -169,13 +169,20 @@ export class RecurringPaymentsService {
 
       const department = await this.prisma.department.findUnique({
         where: { id: departmentId },
-        include: { wallet: { select: { id: true, status: true } } },
+        include: {
+          wallets: {
+            where: { status: 'active' },
+            orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+            take: 1,
+            select: { id: true, status: true },
+          },
+        },
       });
       if (!department) throw new NotFoundException('Department not found');
       if (!isOrgAdmin && department.managerId !== userId) {
         throw new ForbiddenException('You can only schedule payments for your department');
       }
-      if (!department.wallet || department.wallet.status !== 'active') {
+      if (!department.wallets[0]) {
         throw new BadRequestException('The department needs an active wallet to fund this schedule');
       }
 
@@ -389,6 +396,18 @@ export class RecurringPaymentsService {
     return result;
   }
 
+  async findActivePersonalWallet(db, userId) {
+    return db.wallet.findFirst({
+      where: {
+        userId,
+        type: 'Personal',
+        departmentId: null,
+        status: 'active',
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+  }
+
   // Posts a ledger entry for every auto-pay payment that is due, then moves nextDueDate forward
   async processDue(userId, recurringPaymentId, transactionClient, includeManual = false) {
     const now = new Date();
@@ -428,14 +447,21 @@ export class RecurringPaymentsService {
             if (rp.departmentId) {
               const department = await tx.department.findUnique({
                 where: { id: rp.departmentId },
-                include: { wallet: true },
+                include: {
+                  wallets: {
+                    where: { status: 'active' },
+                    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+                    take: 1,
+                  },
+                },
               });
-              if (!department?.wallet || department.wallet.status !== 'active') {
+              const departmentWallet = department?.wallets[0];
+              if (!departmentWallet) {
                 throw new BadRequestException('Department wallet is missing or inactive');
               }
 
               const employeeWallet = rp.recipientUserId
-                ? await tx.wallet.findUnique({ where: { userId: rp.recipientUserId } })
+                ? await this.findActivePersonalWallet(tx, rp.recipientUserId)
                 : null;
               if (rp.kind === 'SALARY' && !employeeWallet) {
                 throw new BadRequestException('Recipient needs an active wallet to receive salary payments');
@@ -446,7 +472,7 @@ export class RecurringPaymentsService {
 
               const debit = await tx.wallet.updateMany({
                 where: {
-                  id: department.wallet.id,
+                  id: departmentWallet.id,
                   status: 'active',
                   balance: { gte: rp.amount },
                 },
@@ -470,7 +496,7 @@ export class RecurringPaymentsService {
                   amount: rp.amount,
                   status: 'posted',
                   paymentMethod: rp.paymentMethod.replace(/ /g, '_'),
-                  sourceWalletId: department.wallet.id,
+                  sourceWalletId: departmentWallet.id,
                   destinationWalletId: employeeWallet?.id || null,
                   description: paymentDescription(rp),
                   createdBy: rp.userId,
@@ -479,10 +505,8 @@ export class RecurringPaymentsService {
                 },
               });
             } else {
-              const personalWallet = await tx.wallet.findUnique({
-                where: { userId: rp.userId },
-              });
-              if (!personalWallet || personalWallet.status !== 'active') {
+              const personalWallet = await this.findActivePersonalWallet(tx, rp.userId);
+              if (!personalWallet) {
                 throw new BadRequestException('An active personal wallet is required for auto-pay');
               }
               const debit = await tx.wallet.updateMany({

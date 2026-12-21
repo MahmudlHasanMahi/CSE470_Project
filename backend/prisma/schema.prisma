@@ -42,6 +42,9 @@ model User {
   receivedIouSettlements     IouSettlement[]               @relation("IouSettlementReceiver")
   iouSettlementNotifications IouSettlementNotification[]
   loans                     Loan[]
+  sentIouSettlements       IouSettlement[]  @relation("IouSettlementSender")
+  receivedIouSettlements   IouSettlement[]  @relation("IouSettlementReceiver")
+  loans                    Loan[]
 
   financialScenarios FinancialScenario[]
 
@@ -125,8 +128,8 @@ model Department {
   manager User?  @relation("DepartmentManager", fields: [managerId], references: [id], onDelete: SetNull)
   members User[] @relation("DepartmentMembers")
 
-  wallet            Wallet?
   recurringPayments RecurringPayment[]
+  wallets           Wallet[]
 
 
   @@map("department")
