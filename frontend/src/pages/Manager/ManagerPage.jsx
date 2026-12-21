@@ -6,9 +6,11 @@ import Dashboard from "../Employee/views/Dashboard.jsx";
 import { WalletsView } from "./views/WalletsView.jsx";
 
 // ZR
+import DueAlertsPage from "../Employee/views/DueAlertsPage.jsx";
 import LedgerPage from "../Employee/views/LedgerPage.jsx";
 import { MonthlyBudgetsView } from "../Employee/views/MonthlyBudgetsView.jsx";
 import RecurringPage from "../Employee/views/RecurringPage.jsx";
+import SupportPage from "../Employee/views/SupportPage.jsx";
 import TeamLedgerPage from "./TeamLedgerPage.jsx";
 
 import useRoleRedirect from "../Employee/components/useRoleRedirect.js";
