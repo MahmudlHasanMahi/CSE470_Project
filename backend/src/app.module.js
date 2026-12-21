@@ -22,6 +22,10 @@ import { BudgetsModule } from './budgets/budgets.module';
 import { SavingsGoalsModule } from './savings-goals/savings-goals.module';
 import { ReportsModule } from './reports/reports.module';
 
+import { PaymentNotificationModule } from './payment-notification/payment-notification.module';
+
+import { SupportModule } from './support/support.module';
+
 @Module({
   imports: [
     PrismaModule,
@@ -39,6 +43,8 @@ import { ReportsModule } from './reports/reports.module';
 
     LedgerModule,
     RecurringPaymentsModule,
+    PaymentNotificationModule,
+    SupportModule,
     LoansModule,
     DebtPlanningModule,
     SharedExpensesModule,

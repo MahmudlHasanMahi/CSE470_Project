@@ -54,6 +54,8 @@ import "react-toastify/dist/ReactToastify.css";
 import LedgerPage from "./views/LedgerPage.jsx";
 import RecurringPage from "./views/RecurringPage.jsx";
 
+import DueAlertsPage from "./views/DueAlertsPage.jsx";
+import SupportPage from "./views/SupportPage.jsx";
 
 
 const toggle = (key, a, b) => (item) => ({ [key]: item[key] === a ? b : a });
@@ -443,8 +445,6 @@ export default function EmployeePage({ basePath = "/employee" }) {
             index
             element={<Navigate to={`${basePath}/dashboard`} replace />}
           />
-          <Route path="dashboard" element={views["overview"]} />
-          
           <Route path="wallets" element={views["wallets"]} />
           <Route path="transactions" element={views["transactions"]} />
           <Route path="income-expense" element={<IncomeExpenseView />} />
@@ -476,6 +476,11 @@ export default function EmployeePage({ basePath = "/employee" }) {
 
           <Route path="ledger" element={<LedgerPage />} />
           <Route path="recurring" element={<RecurringPage />} />
+
+          <Route path="due-alerts" element={<DueAlertsPage />} />
+          <Route path="dashboard" element={views["overview"]} />
+          <Route path="support" element={<SupportPage />} />
+
         </Route>
       </Routes>
       <ToastContainer position="bottom-right" autoClose={3500} />

@@ -107,7 +107,10 @@ export class TransactionsService {
   async getAllTransactionForUser(userId) {
     const txns = await this.prisma.txn.findMany({
       where: {
-        createdBy: userId,
+        OR: [
+          { createdBy: userId },
+          { destinationWallet: { is: { userId } } },
+        ],
         NOT: [
           { sourceWallet: { status: 'frozen' } },
           { destinationWallet: { status: 'frozen' } },
