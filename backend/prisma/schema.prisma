@@ -42,9 +42,6 @@ model User {
   receivedIouSettlements     IouSettlement[]               @relation("IouSettlementReceiver")
   iouSettlementNotifications IouSettlementNotification[]
   loans                     Loan[]
-  sentIouSettlements       IouSettlement[]  @relation("IouSettlementSender")
-  receivedIouSettlements   IouSettlement[]  @relation("IouSettlementReceiver")
-  loans                    Loan[]
 
   financialScenarios FinancialScenario[]
 
