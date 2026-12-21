@@ -316,8 +316,8 @@ export class DebtPlanningService {
       ...category,
       name:
         category.categoryId === UNCATEGORIZED_KEY
-          ? 'Uncategorized'
-          : category.name || names.get(category.categoryId) || 'Uncategorized',
+          ? 'Others'
+          : category.name || names.get(category.categoryId) || 'Others',
     }));
   }
 

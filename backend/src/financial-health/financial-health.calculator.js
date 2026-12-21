@@ -19,7 +19,7 @@ export const UNCATEGORIZED_COLOR = '#9e9e9e';
 
 export const categoryKeyOf = (categoryId) => categoryId || UNCATEGORIZED_KEY;
 export const categoryLabelOf = (key, name) =>
-  key === UNCATEGORIZED_KEY || !name ? 'Uncategorized' : name;
+  key === UNCATEGORIZED_KEY || !name ? 'Others' : name;
 
 /* ───────── Money helpers ───────── */
 
@@ -117,14 +117,21 @@ export const TYPE_RULES = {
  * settlement           | expense for sender; otherwise ignored
  */
 
-export function classifyTxn(txn, personalWalletId, userId) {
+function hasPersonalWallet(walletId, personalWalletIds) {
+  if (!walletId) return false;
+  if (personalWalletIds instanceof Set) return personalWalletIds.has(walletId);
+  if (Array.isArray(personalWalletIds))
+    return personalWalletIds.includes(walletId);
+  return walletId === personalWalletIds;
+}
+
+export function classifyTxn(txn, personalWalletIds, userId) {
   if (!isCompleted(txn.status)) return { kind: 'ignored', reason: 'not_completed' };
 
-  const leaves = Boolean(
-    personalWalletId && txn.sourceWalletId === personalWalletId,
-  );
-  const arrives = Boolean(
-    personalWalletId && txn.destinationWalletId === personalWalletId,
+  const leaves = hasPersonalWallet(txn.sourceWalletId, personalWalletIds);
+  const arrives = hasPersonalWallet(
+    txn.destinationWalletId,
+    personalWalletIds,
   );
   const manualEntryWithoutWallet =
     !txn.sourceWalletId &&
@@ -186,10 +193,10 @@ export function classifyTxn(txn, personalWalletId, userId) {
 }
 
 /** Turn raw Txn rows into a flat list the aggregator understands. */
-export function classifyAll(txns, personalWalletId, userId) {
+export function classifyAll(txns, personalWalletIds, userId) {
   const out = [];
   for (const txn of txns) {
-    const c = classifyTxn(txn, personalWalletId, userId);
+    const c = classifyTxn(txn, personalWalletIds, userId);
     if (c.kind === 'ignored') continue;
     out.push({
       kind: c.kind,
@@ -563,7 +570,7 @@ export function buildInsights(a) {
     add(
       'uncategorized',
       'info',
-      `More than 20% of your expenses are Uncategorized; adding categories will make your spending insights clearer.`,
+      'More than 20% of your expenses fall under Others; adding categories will make your spending insights clearer.',
       false,
       { categoryId: null, color: UNCATEGORIZED_COLOR },
     );

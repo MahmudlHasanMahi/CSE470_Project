@@ -60,6 +60,13 @@ export class SharedExpensesService {
     const totalPaisa = this.requirePaisa(body.totalAmount, 'totalAmount');
     if (totalPaisa <= 0)
       throw new BadRequestException('totalAmount must be greater than 0');
+    if (
+      body.walletId != null &&
+      typeof body.walletId !== 'string'
+    ) {
+      throw new BadRequestException('walletId must be a string');
+    }
+    const walletId = body.walletId?.trim() || null;
 
     if (!Array.isArray(body.participantIds) || body.participantIds.length < 1)
       throw new BadRequestException('At least one participant is required');
@@ -130,6 +137,48 @@ export class SharedExpensesService {
     }
 
     const expense = await this.prisma.$transaction(async (tx) => {
+      const wallet = await tx.wallet.findFirst({
+        where: {
+          userId,
+          departmentId: null,
+          status: 'active',
+          ...(walletId ? { id: walletId } : {}),
+        },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        select: { id: true },
+      });
+      if (!wallet)
+        throw new BadRequestException(
+          'An active personal wallet is required',
+        );
+
+      const amount = decimalFromPaisa(totalPaisa);
+      const debit = await tx.wallet.updateMany({
+        where: {
+          id: wallet.id,
+          userId,
+          status: 'active',
+          balance: { gte: amount },
+        },
+        data: { balance: { decrement: amount } },
+      });
+      if (!debit.count)
+        throw new BadRequestException('Insufficient wallet balance');
+
+      await tx.txn.create({
+        data: {
+          reference: `TX-${randomUUID()}`,
+          type: 'expense',
+          amount,
+          status: 'posted',
+          paymentMethod: 'WALLET',
+          sourceWalletId: wallet.id,
+          description: title,
+          createdBy: userId,
+          occurredAt: expenseDate,
+        },
+      });
+
       const created = await tx.sharedExpense.create({
         data: {
           paidById: userId,

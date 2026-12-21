@@ -136,7 +136,7 @@ export default function LedgerFilters({ filters, onChange, team = false, ownerLa
           </TextField>
           <TextField size="small" select label="Category" value={filters.categoryId} onChange={set("categoryId")} slotProps={SHOW_EMPTY}>
             <MenuItem value="">Any category</MenuItem>
-            <MenuItem value="none">Uncategorized</MenuItem>
+            <MenuItem value="none">Others</MenuItem>
             {categories.map((category) => (
               <MenuItem key={category.id} value={category.id}>{category.name}</MenuItem>
             ))}

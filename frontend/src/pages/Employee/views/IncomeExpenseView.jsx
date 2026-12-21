@@ -244,7 +244,7 @@ export function IncomeExpenseView() {
             }}
           />
         ) : (
-          <Caption>Uncategorized</Caption>
+          <Caption>Others</Caption>
         ),
     },
     { label: "Method", render: (r) => paymentMethodLabel(r.paymentMethod) },
@@ -359,7 +359,7 @@ export function IncomeExpenseView() {
           </TextField>
           <TextField size="small" select label="Category" value={filters.categoryId} onChange={(e) => setFilter("categoryId", e.target.value)}>
             <MenuItem value="">All categories</MenuItem>
-            <MenuItem value="uncategorized">Uncategorized</MenuItem>
+            <MenuItem value="uncategorized">Others</MenuItem>
             {filterCategories.map((c) => (
               <MenuItem key={c.id} value={c.id}>{c.name} ({c.type})</MenuItem>
             ))}

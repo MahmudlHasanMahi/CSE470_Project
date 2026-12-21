@@ -7,15 +7,50 @@ function createService() {
       id: 'debtor-wallet',
       userId: 'debtor',
       balance: new Prisma.Decimal(100),
+      departmentId: null,
+      status: 'active',
     },
     creditor: {
       id: 'creditor-wallet',
       userId: 'creditor',
       balance: new Prisma.Decimal(10),
+      departmentId: null,
+      status: 'active',
+    },
+    payer: {
+      id: 'payer-wallet',
+      userId: 'payer',
+      balance: new Prisma.Decimal(3000),
+      departmentId: null,
+      status: 'active',
     },
   };
   const tx = {
+    sharedExpense: {
+      create: jest.fn(({ data }) =>
+        Promise.resolve({ id: 'shared-expense-1', ...data }),
+      ),
+      findUnique: jest.fn().mockResolvedValue({
+        id: 'shared-expense-1',
+        paidById: 'payer',
+        totalAmount: new Prisma.Decimal(2200),
+        paidBy: { id: 'payer', name: 'Payer' },
+        entries: [
+          {
+            debtorId: 'debtor',
+            amount: new Prisma.Decimal(500),
+            debtor: { id: 'debtor', name: 'Debtor' },
+          },
+          {
+            debtorId: 'creditor',
+            amount: new Prisma.Decimal(500),
+            debtor: { id: 'creditor', name: 'Creditor' },
+          },
+        ],
+      }),
+    },
     iouEntry: {
+      createMany: jest.fn().mockResolvedValue({ count: 2 }),
       findMany: jest.fn().mockResolvedValue([
         {
           creditorId: 'creditor',
@@ -64,6 +99,11 @@ function createService() {
   const prisma = {
     $transaction: jest.fn((callback) => callback(tx)),
     iouSettlementNotification,
+    user: {
+      findMany: jest.fn(({ where }) =>
+        Promise.resolve((where.id?.in || []).map((id) => ({ id }))),
+      ),
+    },
   };
   const transactionsService = {
     findLimitViolations: jest.fn().mockResolvedValue([]),
@@ -74,6 +114,111 @@ function createService() {
     tx,
   };
 }
+
+describe('shared-expenses creation service', () => {
+  const body = {
+    title: 'Dinner',
+    totalAmount: '2200.00',
+    walletId: 'payer-wallet',
+    participantIds: ['debtor', 'creditor'],
+    splitMethod: 'custom',
+    customAmounts: {
+      payer: '1200.00',
+      debtor: '500.00',
+      creditor: '500.00',
+    },
+    expenseDate: '2026-12-21',
+  };
+
+  test('debits the payer wallet, records the full expense, and creates IOUs atomically', async () => {
+    const { service, tx } = createService();
+
+    await service.createSharedExpense('payer', body);
+
+    expect(tx.wallet.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: 'payer-wallet',
+        userId: 'payer',
+        status: 'active',
+        balance: { gte: new Prisma.Decimal(2200) },
+      },
+      data: { balance: { decrement: new Prisma.Decimal(2200) } },
+    });
+    expect(tx.txn.create.mock.calls[0][0].data).toMatchObject({
+      type: 'expense',
+      amount: new Prisma.Decimal(2200),
+      status: 'posted',
+      paymentMethod: 'WALLET',
+      sourceWalletId: 'payer-wallet',
+      description: 'Dinner',
+      createdBy: 'payer',
+    });
+    expect(tx.iouEntry.createMany).toHaveBeenCalledWith({
+      data: expect.arrayContaining([
+        expect.objectContaining({
+          creditorId: 'payer',
+          debtorId: 'debtor',
+          amount: new Prisma.Decimal(500),
+          kind: 'shared_expense',
+        }),
+        expect.objectContaining({
+          creditorId: 'payer',
+          debtorId: 'creditor',
+          amount: new Prisma.Decimal(500),
+          kind: 'shared_expense',
+        }),
+      ]),
+    });
+  });
+
+  test('does not create the shared expense when the wallet cannot cover it', async () => {
+    const { service, tx } = createService();
+    tx.wallet.updateMany.mockResolvedValueOnce({ count: 0 });
+
+    await expect(service.createSharedExpense('payer', body)).rejects.toThrow(
+      'Insufficient wallet balance',
+    );
+
+    expect(tx.txn.create).not.toHaveBeenCalled();
+    expect(tx.sharedExpense.create).not.toHaveBeenCalled();
+    expect(tx.iouEntry.createMany).not.toHaveBeenCalled();
+  });
+
+  test("does not allow charging another user's wallet", async () => {
+    const { service, tx } = createService();
+
+    await expect(
+      service.createSharedExpense('payer', {
+        ...body,
+        walletId: 'creditor-wallet',
+      }),
+    ).rejects.toThrow('An active personal wallet is required');
+
+    expect(tx.wallet.updateMany).not.toHaveBeenCalled();
+    expect(tx.txn.create).not.toHaveBeenCalled();
+  });
+
+  test('uses the first active personal wallet when older clients omit walletId', async () => {
+    const { service, tx } = createService();
+    const legacyBody = { ...body };
+    delete legacyBody.walletId;
+
+    await service.createSharedExpense('payer', legacyBody);
+
+    expect(tx.wallet.findFirst).toHaveBeenCalledWith({
+      where: {
+        userId: 'payer',
+        departmentId: null,
+        status: 'active',
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: { id: true },
+    });
+    expect(tx.txn.create.mock.calls[0][0].data.sourceWalletId).toBe(
+      'payer-wallet',
+    );
+  });
+});
 
 describe('shared-expenses settlement service', () => {
   test('manual payment by the debtor updates both wallets and records cash expense', async () => {

@@ -6,8 +6,8 @@ const getExpenseCategories = async () => {
   const categories = data.categoryTrend?.categories || [];
 
   return categories
-    .filter(({ key }) => key && key !== "uncategorized" && key !== "__other")
-    .map(({ key, name }) => ({ id: key, name }))
+    .filter(({ categoryId }) => typeof categoryId === "string" && categoryId)
+    .map(({ categoryId, name }) => ({ id: categoryId, name }))
     .sort((a, b) => a.name.localeCompare(b.name));
 };
 
@@ -15,7 +15,6 @@ export function useExpenseCategories() {
   return useQuery({
     queryKey: ["categories", "expense-options"],
     queryFn: getExpenseCategories,
-    staleTime: 5 * 60 * 1000,
   });
 }
 

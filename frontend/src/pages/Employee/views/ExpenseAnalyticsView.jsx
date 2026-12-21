@@ -379,7 +379,7 @@ function CategoryManager({ open, onClose, notify }) {
         title="Delete category"
         description={
           deleteTarget
-            ? `Delete "${deleteTarget.name}"? Transactions that use it will show as Uncategorized.`
+            ? `Delete "${deleteTarget.name}"? Transactions that use it will show as Others.`
             : ""
         }
         confirmLabel={deleteCategory.isPending ? "Deleting…" : "Delete"}
