@@ -37,8 +37,12 @@ const getWalletById = async (walletId) =>
 const getExternalAccountById = async (accountId) =>
   (await api.get(`/wallets/external-accounts/${accountId}`)).data;
 
-const getTransferTargets = async () =>
-  (await api.get("/wallets/transfer-targets")).data;
+const getTransferTargets = async (search = "") =>
+  (
+    await api.get("/wallets/transfer-targets", {
+      params: search ? { q: search } : undefined,
+    })
+  ).data;
 
 export const createExternalAccount = async (data) => {
   const response = await api.post("/wallets/external-accounts", data);
@@ -72,6 +76,7 @@ export function useAddWalletMember() {
       queryClient.invalidateQueries({
         queryKey: ["wallet", walletId, "members"],
       });
+      queryClient.invalidateQueries({ queryKey: ["wallets"] });
     },
   });
 }
@@ -160,10 +165,13 @@ export function useCreateWallet() {
   });
 }
 
-export function useTransferTargets() {
+export function useTransferTargets(search = "") {
+  const query = search.trim();
+
   return useQuery({
-    queryKey: ["wallets", "transfer-targets"],
-    queryFn: getTransferTargets,
+    queryKey: ["wallets", "transfer-targets", query],
+    queryFn: () => getTransferTargets(query),
+    placeholderData: (previous) => previous,
   });
 }
 

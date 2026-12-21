@@ -96,6 +96,7 @@ export function TransactionsView() {
   const [submitOpen, setSubmitOpen] = useState(false);
   const [createAccountOpen, setCreateAccountOpen] = useState(false);
   const [form, setForm] = useState(BLANK_EXPENSE);
+  const [selectedTargets, setSelectedTargets] = useState([]);
 
   // -------------------------------------------------------
   // WALLET OPTIONS
@@ -117,9 +118,20 @@ export function TransactionsView() {
       } (internal transfer)`,
     }));
 
+  const selectedTargetOptions = selectedTargets
+    .filter((w) => !myWalletIds.has(w.id))
+    .map((w) => ({
+      value: `wallet:${w.id}`,
+      label: `${w.name}${w.department ? ` · ${w.department}` : ""}${
+        w.ownerName ? ` · ${w.ownerName}` : ""
+      } (internal transfer)`,
+    }));
+
+  const seenDestinationValues = new Set();
   const destinationOptions = [
     ...walletOptions,
     ...internalTransferOptions,
+    ...selectedTargetOptions,
 
     ...bankAccounts.map((a) => {
       const bankName = a.bankName || a.providerName || "";
@@ -133,7 +145,11 @@ export function TransactionsView() {
         }`,
       };
     }),
-  ];
+  ].filter((option) => {
+    if (seenDestinationValues.has(option.value)) return false;
+    seenDestinationValues.add(option.value);
+    return true;
+  });
 
   // -------------------------------------------------------
   // RENDER
@@ -174,6 +190,10 @@ export function TransactionsView() {
           if (typePrefix === "bank") {
             setBankAccounts((prev) =>
               prev.some((a) => a.id === acc.id) ? prev : [...prev, acc],
+            );
+          } else if (typePrefix === "wallet") {
+            setSelectedTargets((prev) =>
+              prev.some((w) => w.id === acc.id) ? prev : [...prev, acc],
             );
           }
 
@@ -1038,6 +1058,7 @@ function InitiateTransactionDialog({
 function AddDestinationAccountDialog({ open, onClose, onAccountAdded }) {
   const [type, setType] = useState("WALLET");
   const [query, setQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
   const [searchId, setSearchId] = useState(null);
 
   const [newAccount, setNewAccount] = useState({
@@ -1045,11 +1066,13 @@ function AddDestinationAccountDialog({ open, onClose, onAccountAdded }) {
     accountHolder: "",
   });
 
+  const walletSearch = type === "WALLET" ? debouncedQuery : "";
   const {
     data: transferTargets = [],
     isLoading: targetsLoading,
+    isFetching: targetsFetching,
     error: targetsError,
-  } = useTransferTargets();
+  } = useTransferTargets(walletSearch);
 
   const {
     data: bankData,
@@ -1062,15 +1085,31 @@ function AddDestinationAccountDialog({ open, onClose, onAccountAdded }) {
 
   const isSearching = type === "BANK_ACCOUNT" && bankLoading;
 
+  const trimmedQuery = query.trim();
+  const walletsBusy =
+    targetsLoading || targetsFetching || trimmedQuery !== debouncedQuery;
   const filteredTargets = transferTargets.filter((w) =>
-    matches(query, w.name ?? "", w.department ?? "", w.id ?? ""),
+    matches(
+      trimmedQuery,
+      w.name ?? "",
+      w.department ?? "",
+      w.id ?? "",
+      w.ownerName ?? "",
+      w.ownerEmail ?? "",
+    ),
   );
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedQuery(query.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [query]);
 
   // Reset state when dialog opens
   useEffect(() => {
     if (open) {
       setType("WALLET");
       setQuery("");
+      setDebouncedQuery("");
       setSearchId(null);
 
       setNewAccount({
@@ -1095,6 +1134,7 @@ function AddDestinationAccountDialog({ open, onClose, onAccountAdded }) {
   const handleTypeChange = (newType) => {
     setType(newType);
     setQuery("");
+    setDebouncedQuery("");
     setSearchId(null);
 
     setNewAccount({
@@ -1165,7 +1205,7 @@ function AddDestinationAccountDialog({ open, onClose, onAccountAdded }) {
           {/* Description */}
           <Typography variant="body2" color="text.secondary">
             {type === "WALLET"
-              ? "Choose a wallet from another department to receive an internal transfer."
+              ? "Search for a wallet to receive an internal transfer by wallet name, employee name, email, department, or wallet ID. Only a few suggestions are shown until you search."
               : "Enter a bank account number to check whether it already exists."}
           </Typography>
 
@@ -1213,14 +1253,18 @@ function AddDestinationAccountDialog({ open, onClose, onAccountAdded }) {
 
           {/* WALLET RESULTS */}
 
-          {type === "WALLET" && targetsLoading && (
+          {type === "WALLET" && walletsBusy && (
             <Stack direction="row" alignItems="center" spacing={1}>
               <CircularProgress size={18} />
-              <Caption>Loading internal wallets...</Caption>
+              <Caption>
+                {trimmedQuery
+                  ? "Searching wallets..."
+                  : "Loading internal wallets..."}
+              </Caption>
             </Stack>
           )}
 
-          {type === "WALLET" && targetsError && (
+          {type === "WALLET" && !walletsBusy && targetsError && (
             <Alert severity="error">
               <Typography fontWeight={600}>Unable to load wallets</Typography>
               Could not load internal wallets. Please try again later.
@@ -1228,16 +1272,18 @@ function AddDestinationAccountDialog({ open, onClose, onAccountAdded }) {
           )}
 
           {type === "WALLET" &&
-            !targetsLoading &&
+            !walletsBusy &&
             !targetsError &&
             filteredTargets.length === 0 && (
               <Alert severity="info">
-                No other department wallets are available for an internal
-                transfer.
+                {trimmedQuery
+                  ? "No wallets match your search."
+                  : "No wallets are available for an internal transfer."}
               </Alert>
             )}
 
           {type === "WALLET" &&
+            !walletsBusy &&
             filteredTargets.map((wallet) => (
               <Tile
                 key={wallet.id}
@@ -1249,8 +1295,18 @@ function AddDestinationAccountDialog({ open, onClose, onAccountAdded }) {
                 <Stack direction="row" alignItems="center" spacing={1}>
                   <CheckCircleRounded color="success" />
 
-                  <Typography fontWeight={700}>{wallet.name}</Typography>
+                  <Box sx={{ minWidth: 0 }}>
+                    <Typography fontWeight={700}>{wallet.name}</Typography>
+                    <Caption>
+                      {wallet.type ?? "Wallet"}
+                      {wallet.ownerEmail ? ` · ${wallet.ownerEmail}` : ""}
+                    </Caption>
+                  </Box>
                 </Stack>
+
+                {wallet.ownerName && (
+                  <KV label="Owner">{wallet.ownerName}</KV>
+                )}
 
                 <KV label="Department">{wallet.department ?? "—"}</KV>
 

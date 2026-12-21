@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
   Avatar,
@@ -376,10 +377,13 @@ const MEMBER_DEFAULTS = {
 };
 
 const BLANK_ADD_MEMBER = {
+  walletId: "",
   employeeId: "",
   monthlyLimit: "80000",
   perTxnLimit: "25000",
 };
+
+const SELECTED_WALLET_STORAGE_KEY = "manager.members.selectedWalletId";
 
 const BLANK_NEW_EMPLOYEE = {
   name: "",
@@ -1193,6 +1197,7 @@ function DrawerBody({
 /* ───────── Members ───────── */
 export function MembersView({ onNotifyToast }) {
   const notify = onNotifyToast || (() => {});
+  const queryClient = useQueryClient();
 
   const { data: me } = useMe();
   const {
@@ -1203,16 +1208,39 @@ export function MembersView({ onNotifyToast }) {
   const { data: departmentEmployees = [] } = useGetDepartmentMembers();
 
   const departmentName = me?.department ?? "";
-  const departmentWallets = wallets.filter(
-    (w) =>
-      w.type === "Department" &&
-      (!departmentName || w.department === departmentName),
-  );
+  const isOrgAdmin = me?.role === "org_admin";
+  const manageableDepartmentWallets = wallets
+    .filter(
+      (w) =>
+        w.type === "Department" &&
+        (isOrgAdmin ||
+          w.userId === me?.id ||
+          (departmentName && w.department === departmentName)),
+    )
+    .sort(
+      (a, b) =>
+        Number(b.userId === me?.id) - Number(a.userId === me?.id),
+    );
+
+  const [selectedWalletId, setSelectedWalletId] = useState(() => {
+    try {
+      return window.localStorage.getItem(SELECTED_WALLET_STORAGE_KEY) || null;
+    } catch {
+      return null;
+    }
+  });
+  const selectWallet = (id) => {
+    setSelectedWalletId(id || null);
+    try {
+      if (id) window.localStorage.setItem(SELECTED_WALLET_STORAGE_KEY, id);
+      else window.localStorage.removeItem(SELECTED_WALLET_STORAGE_KEY);
+    } catch {
+      // localStorage may be unavailable in some browser modes.
+    }
+  };
   const managedWallet =
-    departmentWallets[0] ??
-    wallets.find((w) => w.type === "Department") ??
-    wallets.find((w) => w.department === departmentName) ??
-    wallets[0] ??
+    manageableDepartmentWallets.find((w) => w.id === selectedWalletId) ??
+    manageableDepartmentWallets[0] ??
     null;
   const walletId = managedWallet?.id;
 
@@ -1238,6 +1266,9 @@ export function MembersView({ onNotifyToast }) {
   const [freezeConfirm, setFreezeConfirm] = useState(null);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [addForm, setAddForm] = useState(BLANK_ADD_MEMBER);
+  const addMemberWallet =
+    manageableDepartmentWallets.find((w) => w.id === addForm.walletId) ??
+    managedWallet;
   const [newEmployeeOpen, setNewEmployeeOpen] = useState(false);
   const [newEmployee, setNewEmployee] = useState(BLANK_NEW_EMPLOYEE);
   const [freezeOpen, setFreezeOpen] = useState(false);
@@ -1501,8 +1532,11 @@ export function MembersView({ onNotifyToast }) {
   };
 
   const submitAddMember = () => {
-    if (!walletId) {
-      notify("No managed wallet found.", "error");
+    const targetWallet = manageableDepartmentWallets.find(
+      (w) => w.id === addForm.walletId,
+    );
+    if (!targetWallet) {
+      notify("Select a departmental wallet.", "error");
       return;
     }
     if (addForm.employeeId === "__new__") {
@@ -1527,16 +1561,34 @@ export function MembersView({ onNotifyToast }) {
     }
     addMemberMutation.mutate(
       {
-        walletId,
+        walletId: targetWallet.id,
         userId: addForm.employeeId,
         monthlyLimit,
         perTxnLimit,
       },
       {
         onSuccess: (created) => {
-          notify(
-            `Added ${created.name} to ${managedWallet?.name ?? "the wallet"}.`,
+          notify(`Added ${created.name} to ${targetWallet.name}.`);
+          queryClient.setQueryData(
+            ["wallet", targetWallet.id, "members"],
+            (old) => {
+              if (!Array.isArray(old)) return [created];
+              const existing = old.find(
+                (m) => m.userId === created.userId || m.id === created.id,
+              );
+              if (existing) {
+                return old.map((m) =>
+                  m.userId === created.userId || m.id === created.id
+                    ? { ...m, ...created }
+                    : m,
+                );
+              }
+              return [...old, created];
+            },
           );
+          selectWallet(targetWallet.id);
+          setFilter("all");
+          setSearch("");
           setAddForm(BLANK_ADD_MEMBER);
           setInviteOpen(false);
         },
@@ -1721,7 +1773,8 @@ export function MembersView({ onNotifyToast }) {
                 />
               </Box>
               <Caption block sx={{ mt: 0.25 }}>
-                Monitor spending against the shared department wallet and
+                Monitor spending against{" "}
+                {managedWallet?.name ?? "the shared department wallet"} and
                 configure per-member policies and access
               </Caption>
             </Box>
@@ -1735,6 +1788,25 @@ export function MembersView({ onNotifyToast }) {
               alignItems: "center",
             }}
           >
+            <TextField
+              select
+              size="small"
+              value={walletId ?? ""}
+              onChange={(e) => selectWallet(e.target.value)}
+              inputProps={{ "aria-label": "Select departmental wallet" }}
+              sx={{
+                minWidth: { xs: "100%", sm: 220 },
+                ...panelInputSx,
+                "& .MuiSelect-select": { fontWeight: 600, fontSize: 13.5 },
+              }}
+            >
+              {manageableDepartmentWallets.map((w) => (
+                <MenuItem key={w.id} value={w.id}>
+                  {w.name}
+                  {w.userId === me?.id ? " · Owned" : ""}
+                </MenuItem>
+              ))}
+            </TextField>
             <Btn
               variant="outlined"
               color="error"
@@ -1749,7 +1821,13 @@ export function MembersView({ onNotifyToast }) {
               variant="contained"
               startIcon={<AddRounded fontSize="small" />}
               disabled={!walletId || addMemberMutation.isPending}
-              onClick={() => setInviteOpen(true)}
+              onClick={() => {
+                setAddForm({
+                  ...BLANK_ADD_MEMBER,
+                  walletId: managedWallet?.id ?? "",
+                });
+                setInviteOpen(true);
+              }}
               sx={{ py: 0.9, px: 2 }}
             >
               Add Member
@@ -2124,13 +2202,21 @@ export function MembersView({ onNotifyToast }) {
         form={addForm}
         setForm={setAddForm}
         intro={
-          managedWallet ? (
+          addMemberWallet ? (
             <Typography variant="body2" color="text.secondary">
-              Add an employee to <strong>{managedWallet.name}</strong>.
+              Add an employee to <strong>{addMemberWallet.name}</strong>.
             </Typography>
           ) : null
         }
         fields={[
+          {
+            key: "walletId",
+            label: "Departmental Wallet",
+            options: manageableDepartmentWallets.map((w) => ({
+              value: w.id,
+              label: `${w.name}${w.department ? ` · ${w.department}` : ""}${w.userId === me?.id ? " · Owned" : ""}`,
+            })),
+          },
           {
             key: "employeeId",
             label: "Employee",
