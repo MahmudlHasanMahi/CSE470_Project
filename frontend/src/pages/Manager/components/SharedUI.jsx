@@ -180,13 +180,16 @@ export function StatCard({ label, value, format, note, icon, tone = "primary", o
 const STATUS_TONES = {
   success: ["Posted", "Succeeded", "Active", "Approved", "Paid", "On Track"],
   primary: ["Ahead"],
-  warning: ["Pending", "Warning", "Awaiting Hold Capture"],
+  warning: ["Pending", "Pending approval", "Warning", "Awaiting Hold Capture"],
   error: ["Failed", "Declined", "Rejected", "Over Budget", "Frozen"],
 };
 
 export function StatusChip({ status = "", size = "small" }) {
-  // API values may be lower-case ("pending", "approved"); they map to the same tones
-  const label = status.charAt(0).toUpperCase() + status.slice(1);
+  // API values may be lower-case ("pending", "approved") or snake_case
+  // ("pending_approval"); both map to the same human labels and tones.
+  const label = status
+    .replace(/_/g, " ")
+    .replace(/^\w/, (c) => c.toUpperCase());
   const color = Object.keys(STATUS_TONES).find((tone) => STATUS_TONES[tone].includes(label)) || "default";
   return <Chip size={size} label={label} color={color} variant="outlined" sx={{ fontWeight: 600, fontSize: 12, borderRadius: "8px" }} />;
 }
@@ -217,8 +220,10 @@ export function DetailDrawer({ open, onClose, title, subtitle, width = 460, chil
       anchor="right"
       open={open}
       onClose={onClose}
-      PaperProps={{
-        sx: { width: { xs: "100%", sm: width }, bgcolor: "background.default", borderLeft: 1, borderColor: lineColor, display: "flex", flexDirection: "column" },
+      slotProps={{
+        paper: {
+          sx: { width: { xs: "100%", sm: width }, bgcolor: "background.default", borderLeft: 1, borderColor: lineColor, display: "flex", flexDirection: "column" },
+        },
       }}
     >
       <Box sx={{ p: 2.5, bgcolor: "background.paper", borderBottom: 1, borderColor: lineColor, display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 2 }}>
@@ -240,7 +245,15 @@ export function DetailDrawer({ open, onClose, title, subtitle, width = 460, chil
 
 export function ConfirmDialog({ open, onClose, onConfirm, title, description, warningText, confirmLabel = "Confirm", confirmColor = "primary", children }) {
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="xs" fullWidth PaperProps={{ sx: { ...dialogPaper, border: 1, borderColor: lineColor } }}>
+    <Dialog
+      open={open}
+      onClose={onClose}
+      maxWidth="xs"
+      fullWidth
+      slotProps={{
+        paper: { sx: { ...dialogPaper, border: 1, borderColor: lineColor } },
+      }}
+    >
       <DialogTitle sx={{ fontWeight: 700 }}>{title}</DialogTitle>
       <DialogContent sx={{ display: "grid", gap: 2 }}>
         {description && <Typography variant="body2" color="text.secondary">{description}</Typography>}
@@ -262,7 +275,13 @@ export function ConfirmDialog({ open, onClose, onConfirm, title, description, wa
 export function FormDialog({ open, onClose, title, fields, form, setForm, onSubmit, submitLabel = "Save", submitIcon, intro, children }) {
   const set = (key, value) => setForm((f) => ({ ...f, [key]: value }));
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="xs" fullWidth PaperProps={{ sx: dialogPaper }}>
+    <Dialog
+      open={open}
+      onClose={onClose}
+      maxWidth="xs"
+      fullWidth
+      slotProps={{ paper: { sx: dialogPaper } }}
+    >
       <DialogTitle fontWeight={700}>{title}</DialogTitle>
       <DialogContent sx={{ display: "grid", gap: 2, pt: "8px !important" }}>
         {intro}

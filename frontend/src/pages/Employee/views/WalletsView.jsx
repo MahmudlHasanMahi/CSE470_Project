@@ -1,113 +1,69 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
-  Avatar,
+  Alert,
   Box,
-  Chip,
-  Divider,
-  FormControlLabel,
-  Switch,
+  CircularProgress,
+  Stack,
   Typography,
 } from "@mui/material";
 import WalletCard from "../../../components/WalletCard.jsx";
-import AddRounded from "@mui/icons-material/AddRounded";
-import LockRounded from "@mui/icons-material/LockRounded";
-import LockOpenRounded from "@mui/icons-material/LockOpenRounded";
 import { Stagger } from "../motion.jsx";
 import {
   Amount,
-  Btn,
   Caption,
   DetailDrawer,
-  FormDialog,
+  EmptyState,
   Heading,
+  KV,
+  Meter,
   SearchField,
+  StatusChip,
   Tile,
-  TwoLine,
   matches,
+  meterColor,
   percent,
 } from "../components/SharedUI.jsx";
 import { money } from "../mockData.js";
 import { useGetMyWallets } from "../../../api/users.api.js";
- // adjust the ../ to your folder
+import { useWalletTransactions } from "../../../api/wallets.api.js";
+import { formatDate } from "../../../utils/format";
 
-const DEPARTMENTS = [
-  "Marketing",
-  "Engineering",
-  "Operations",
-  "Enterprise Sales",
-  "People & HR",
-];
-const WALLET_TYPES = [
-  "Departmental Master",
-  "Shared Project",
-  "Employee Sub-Wallet",
-];
-const BLANK_WALLET = {
-  name: "",
-  type: "Shared Project",
-  department: "Marketing",
-  monthlyLimit: "100000",
-  perTxnLimit: "25000",
-  initialBalance: "50000",
-};
+const limitLabel = (value) => (value != null ? money(value) : "No limit");
 
-export function WalletsView({
-  // wallets,
-  roleKey,
-  transactions,
-  onCreateWallet,
-  onUpdateWallet,
-  onTopUpWallet,
-}) {
-  // const { wallets: scopeWallets } = getScope(roleKey);
+export function WalletsView() {
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState(null);
-  const [topUp, setTopUp] = useState(null); // { wallet, amount }
   const { data: wallets, isLoading, error } = useGetMyWallets();
 
-  const visible =
-    wallets?.filter((wallet) =>
-      matches(search, wallet?.name, wallet.department, wallet.type),
-    ) || [];
-  const active = wallets?.find((w) => w.id === selectedId);
+  const allWallets = wallets ?? [];
+  const visible = allWallets.filter((wallet) =>
+    matches(
+      search,
+      wallet?.name ?? "",
+      wallet?.department ?? "",
+      wallet?.type ?? "",
+    ),
+  );
+  const active = allWallets.find((w) => w.id === selectedId) ?? null;
 
-  // console.log(active);
+  const {
+    data: activeTxns = [],
+    isLoading: txnsLoading,
+    error: txnsError,
+  } = useWalletTransactions(active?.id);
 
-  // const createWallet = () => {
-  // if (!newWallet.name.trim()) return;
-  // const perTxnLimit = Number(newWallet.perTxnLimit) || 25000;
-  // const monthlyLimit = Number(newWallet.monthlyLimit) || 100000;
-  // onCreateWallet({
-  //   id: makeId("WLT", 400, 500),
-  //   name: newWallet.name.trim(),
-  //   type: newWallet.type,
-  //   department: isOrg ? newWallet.department : user.department,
-  //   balance: Number(newWallet.initialBalance) || 0,
-  //   monthlyLimit,
-  //   spentThisMonth: 0,
-  //   perTxnLimit,
-  //   status: "Active",
-  //   rules: {
-  //     requireReceiptAbove: 3000,
-  //     biometricStepUpAbove: 50000,
-  //     blockWeekendSpend: false,
-  //     autoFreezeOnOverBudget: true,
-  //   },
-  //   members: [
-  //     {
-  //       userId: user.id,
-  //       name: user.name,
-  //       role: "Custodian",
-  //       perTxnLimit,
-  //       monthlyCap: monthlyLimit,
-  //       used: 0,
-  //       canSpend: true,
-  //     },
-  //   ],
-  // });
-  // setNewWallet(BLANK_WALLET);
-  // setCreateOpen(false);
-  // };
+  const walletPct =
+    active?.monthlyLimit != null
+      ? percent(Number(active.spentThisMonth ?? 0), Number(active.monthlyLimit))
+      : 0;
+  const memberMonthlyLimit = active?.membership?.monthlyLimit;
+  const memberPct =
+    memberMonthlyLimit != null
+      ? percent(
+          Number(active.memberSpentThisMonth ?? 0),
+          Number(memberMonthlyLimit),
+        )
+      : 0;
 
   return (
     <Stagger>
@@ -126,186 +82,250 @@ export function WalletsView({
           onChange={setSearch}
           placeholder="Search wallets by name, type, or department..."
         />
-        <Btn
-          variant="contained"
-          startIcon={<AddRounded />}
-          // onClick={() => setCreateOpen(true)}
+      </Box>
+
+      {error && (
+        <Alert severity="error" sx={{ mb: 2 }}>
+          Could not load your wallets. Please refresh and try again.
+        </Alert>
+      )}
+
+      {isLoading ? (
+        <Box sx={{ display: "flex", justifyContent: "center", py: 6 }}>
+          <CircularProgress />
+        </Box>
+      ) : visible.length === 0 ? (
+        <EmptyState
+          title={search ? "No matching wallets" : "No wallets yet"}
+          description={
+            search
+              ? "Try a different name, type, or department."
+              : "Wallets assigned to you will appear here."
+          }
+        />
+      ) : (
+        <Box
+          sx={{
+            display: "grid",
+            gap: 2.5,
+            gridTemplateColumns: {
+              xs: "1fr",
+              md: "repeat(2, 1fr)",
+              xl: "repeat(3, 1fr)",
+            },
+          }}
         >
-          Create Wallet
-        </Btn>
-      </Box>
-
-      <Box
-        sx={{
-          display: "grid",
-          gap: 2.5,
-          gridTemplateColumns: {
-            xs: "1fr",
-            md: "repeat(2, 1fr)",
-            xl: "repeat(3, 1fr)",
-          },
-        }}
-      >
-        {visible.map((w, idx) => {
-          const pct = percent(w.spentThisMonth, w.monthlyLimit);
-          return <WalletCard key={idx} setSelectedId={setSelectedId} w={w} />;
-        })}
-      </Box>
-
-      {/* Rules, members & history */}
+          {visible.map((w, idx) => (
+            <WalletCard
+              key={w.id}
+              index={idx}
+              setSelectedId={setSelectedId}
+              w={w}
+            />
+          ))}
+        </Box>
+      )}
 
       <DetailDrawer
         open={Boolean(active)}
         onClose={() => setSelectedId(null)}
         title={active?.name || ""}
         subtitle={
-          active && `${active.id} · ${active.type} · ${active.department}`
+          active
+            ? [active.type, active.department].filter(Boolean).join(" · ")
+            : ""
         }
         width={520}
       >
         {active && (
-          <Box sx={{ display: "grid", gap: 3 }}>
-            <Tile
-              paper
-              radius={12}
-              p={2}
-              sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 2 }}
-            >
-              {[
-                ["Current Balance", active.balance],
-                ["Per-Txn Ceiling", active.perTxnLimit],
-              ].map(([label, value]) => (
-                <Box key={label}>
-                  <Caption>{label}</Caption>
-                  <Typography variant="h5" fontWeight={700}>
-                    {money(value)}
+          <Box sx={{ display: "grid", gap: 2.5 }}>
+            {active.membership?.canSpend === false && (
+              <Alert severity="warning" sx={{ borderRadius: "12px" }}>
+                Your spending access to this wallet has been stopped by your
+                manager. You can still view the wallet, but you cannot spend
+                from it until it is turned back on.
+              </Alert>
+            )}
+            <Tile paper radius={12} p={2}>
+              <Box
+                sx={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "flex-start",
+                  gap: 2,
+                }}
+              >
+                <Box>
+                  <Caption>Available Balance</Caption>
+                  <Typography
+                    variant="h4"
+                    fontWeight={700}
+                    sx={{ fontVariantNumeric: "tabular-nums" }}
+                  >
+                    {money(active.balance)}
                   </Typography>
+                  <Caption block sx={{ mt: 0.5 }}>
+                    {active.currency ?? "BDT"}
+                  </Caption>
                 </Box>
-              ))}
+                <StatusChip status={active.status} size="medium" />
+              </Box>
             </Tile>
 
             <Box>
-              <Heading>Spending Rules & Controls</Heading>
+              <Heading>Wallet Details</Heading>
               <Tile paper radius={12} p={2} sx={{ display: "grid", gap: 1.25 }}>
-                <Box sx={{ display: "flex", justifyContent: "space-between" }}>
-                  <Typography variant="body2">
-                    Receipt required above
-                  </Typography>
-                  <Chip size="small" label={"Not required"} />
-                </Box>
-                <Box sx={{ display: "flex", justifyContent: "space-between" }}>
-                  <Typography variant="body2">
-                    WebAuthn biometric step-up above
-                  </Typography>
-                  <Chip size="small" color="primary" label={money(5000)} />
-                </Box>
-                <Divider />
-                {[
-                  ["blockWeekendSpend", "Block weekend card & wallet charges"],
-                  [
-                    "autoFreezeOnOverBudget",
-                    "Auto-enforce hard stop when monthly limit is reached",
-                  ],
-                ].map(([rule, label]) => (
-                  <FormControlLabel
-                    key={rule}
-                    label={label}
-                    control={
-                      <Switch
-                        disabled={false}
-                        // checked={active.rules[rule]}
-                        // onChange={() => toggleRule(rule)}
-                      />
-                    }
-                  />
-                ))}
+                <KV label="Wallet ID">{active.id}</KV>
+                <KV label="Type">{active.type}</KV>
+                <KV label="Department">{active.department ?? "Personal"}</KV>
+                <KV label="Created">
+                  {active.createdAt ? formatDate(active.createdAt) : "—"}
+                </KV>
               </Tile>
             </Box>
 
-            {/* list of transaction */}
-            {/* <Box>
-              <Heading>Recent Wallet Activity</Heading>
-              <Box sx={{ display: "grid", gap: 1 }}>
-                {activeTxns.length === 0 ? (
-                  <Caption>
-                    No recent transactions posted on this wallet.
-                  </Caption>
-                ) : (
-                  activeTxns.map((t) => (
-                    <Tile paper row key={t.id} p={1.25}>
-                      <TwoLine title={t.desc} sub={`${t.date} · ${t.status}`} />
-                      <Amount value={t.amount} />
-                    </Tile>
-                  ))
-                )}
+            {(active.monthlyLimit != null || memberMonthlyLimit != null) && (
+              <Box>
+                <Heading>Monthly Spending</Heading>
+                <Tile paper radius={12} p={2} sx={{ display: "grid", gap: 2 }}>
+                  {active.monthlyLimit != null && (
+                    <Meter
+                      value={walletPct}
+                      height={8}
+                      color={meterColor(walletPct)}
+                      left={<Caption>Wallet spend</Caption>}
+                      right={
+                        <Caption fontWeight={600} color="text.primary">
+                          {money(active.spentThisMonth)} /{" "}
+                          {money(active.monthlyLimit)}
+                        </Caption>
+                      }
+                    />
+                  )}
+                  {active.membership && memberMonthlyLimit != null && (
+                    <Meter
+                      value={memberPct}
+                      height={8}
+                      color={meterColor(memberPct)}
+                      left={<Caption>Your spend</Caption>}
+                      right={
+                        <Caption fontWeight={600} color="text.primary">
+                          {money(active.memberSpentThisMonth)} /{" "}
+                          {money(memberMonthlyLimit)}
+                        </Caption>
+                      }
+                    />
+                  )}
+                </Tile>
               </Box>
-            </Box> */}
+            )}
+
+            <Box>
+              <Heading>Limits</Heading>
+              {active.canViewWalletLimits && (
+                <Tile
+                  paper
+                  radius={12}
+                  p={2}
+                  sx={{ display: "grid", gap: 1.25 }}
+                >
+                  <Caption>
+                    As the wallet owner, no spending limits apply to you.
+                  </Caption>
+                </Tile>
+              )}
+
+              {active.membership && (
+                <Tile
+                  paper
+                  radius={12}
+                  p={2}
+                  sx={{ display: "grid", gap: 1.25, mt: 1.25 }}
+                >
+                  <Stack
+                    direction="row"
+                    alignItems="center"
+                    justifyContent="space-between"
+                    spacing={1}
+                  >
+                    <Caption>Your membership</Caption>
+                    <StatusChip status={active.membership.status} />
+                  </Stack>
+                  <KV label="Can spend">
+                    {active.membership.canSpend ? "Yes" : "No"}
+                  </KV>
+                  <KV label="Your per-transaction">
+                    {limitLabel(active.membership.perTransactionLimit)}
+                  </KV>
+                  <KV label="Your daily">
+                    {limitLabel(active.membership.dailyLimit)}
+                  </KV>
+                  <KV label="Your monthly">
+                    {limitLabel(active.membership.monthlyLimit)}
+                  </KV>
+                </Tile>
+              )}
+            </Box>
+
+            <Box>
+              <Heading>Recent Activity</Heading>
+              <Caption block sx={{ mb: 1 }}>
+                Latest 5 transactions
+              </Caption>
+              {txnsLoading ? (
+                <Stack
+                  direction="row"
+                  alignItems="center"
+                  spacing={1}
+                  sx={{ py: 2 }}
+                >
+                  <CircularProgress size={18} />
+                  <Caption>Loading activity...</Caption>
+                </Stack>
+              ) : txnsError ? (
+                <Alert severity="error">Could not load wallet activity.</Alert>
+              ) : activeTxns.length === 0 ? (
+                <EmptyState
+                  title="No activity yet"
+                  description="Transactions involving this wallet will appear here."
+                />
+              ) : (
+                <Box sx={{ display: "grid", gap: 1 }}>
+                  {activeTxns.map((t) => {
+                    const outgoing = t.direction === "out";
+
+                    return (
+                      <Tile paper row key={t.id} p={1.5}>
+                        <Box sx={{ minWidth: 0 }}>
+                          <Typography variant="body2" fontWeight={600} noWrap>
+                            {t.description || t.reference || "Transaction"}
+                          </Typography>
+                          <Caption noWrap>
+                            {outgoing ? "Sent to" : "Received from"}{" "}
+                            {t.counterparty?.name ?? "External account"} ·{" "}
+                            {formatDate(t.occurredAt)}
+                          </Caption>
+                        </Box>
+                        <Stack
+                          sx={{ alignItems: "flex-end", flexShrink: 0 }}
+                          spacing={0.5}
+                        >
+                          <Amount
+                            value={
+                              outgoing ? -Number(t.amount) : Number(t.amount)
+                            }
+                          />
+                          <StatusChip status={t.status} />
+                        </Stack>
+                      </Tile>
+                    );
+                  })}
+                </Box>
+              )}
+            </Box>
           </Box>
         )}
       </DetailDrawer>
-      {/* 
-      <FormDialog
-        open={createOpen}
-        onClose={() => setCreateOpen(false)}
-        title="Create Departmental Wallet"
-        submitLabel="Create Wallet"
-        onSubmit={createWallet}
-        form={newWallet}
-        setForm={setNewWallet}
-        fields={[
-          {
-            key: "name",
-            label: "Wallet Name",
-            placeholder: "e.g., Q4 Roadshow Operations",
-          },
-          { key: "type", label: "Wallet Type", options: WALLET_TYPES },
-          {
-            key: "department",
-            label: "Department",
-            options: DEPARTMENTS,
-            show: isOrg,
-          },
-          {
-            key: "initialBalance",
-            label: "Initial Treasury Allocation (BDT)",
-            type: "number",
-          },
-          {
-            key: "monthlyLimit",
-            label: "Monthly Spending Limit (BDT)",
-            type: "number",
-          },
-          {
-            key: "perTxnLimit",
-            label: "Per-Transaction Cap (BDT)",
-            type: "number",
-          },
-        ]}
-      /> */}
-
-      <FormDialog
-        open={Boolean(topUp)}
-        onClose={() => setTopUp(null)}
-        title={`Top Up ${topUp?.wallet.name ?? ""}`}
-        submitLabel="Confirm Allocation"
-        form={{ amount: topUp?.amount ?? "" }}
-        setForm={(update) => setTopUp((t) => ({ ...t, ...update(t) }))}
-        onSubmit={() => {
-          onTopUpWallet(topUp.wallet.id, Number(topUp.amount) || 0);
-          setTopUp(null);
-        }}
-        intro={
-          topUp && (
-            <Typography variant="body2" color="text.secondary">
-              Current balance: <strong>{money(topUp.wallet.balance)}</strong>.
-              Funds transfer instantly from the central treasury ledger.
-            </Typography>
-          )
-        }
-        fields={[
-          { key: "amount", label: "Top-Up Amount (BDT)", type: "number" },
-        ]}
-      />
     </Stagger>
   );
 }
