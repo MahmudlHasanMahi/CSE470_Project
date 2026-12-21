@@ -33,6 +33,9 @@ import CorporateFareRounded from "@mui/icons-material/CorporateFareRounded";
 import AdminPanelSettingsRounded from "@mui/icons-material/AdminPanelSettingsRounded";
 import HistoryRounded from "@mui/icons-material/HistoryRounded";
 import SavingsRounded from "@mui/icons-material/SavingsRounded";
+import PaymentsRounded from "@mui/icons-material/PaymentsRounded";
+import AssessmentRounded from "@mui/icons-material/AssessmentRounded";
+import DonutSmallRounded from "@mui/icons-material/DonutSmallRounded";
 import { Caption, lineColor } from "./SharedUI.jsx";
 import { motion } from "framer-motion";
 import { useNavigate, useLocation } from "react-router-dom";
@@ -54,8 +57,10 @@ const EMPLOYEE_NAV_GROUPS = [
     items: [
       { id: "wallets", label: "Wallets", Icon: AccountBalanceWalletRounded },
       { id: "transactions", label: "Transactions", Icon: SwapHorizRounded },
+      { id: "income-expense", label: "Income & Expenses", Icon: PaymentsRounded },
       { id: "analytics", label: "Spending Analysis", Icon: InsightsRounded },
       { id: "budgets", label: "Monthly Budgets", Icon: PieChartRounded },
+      { id: "savings", label: "Savings Goals", Icon: SavingsRounded },
       { id: "ledger", label: "Ledger", Icon: ReceiptLongRounded },
       { id: "recurring", label: "Recurring Payments", Icon: AutorenewRounded },
     ],
@@ -73,6 +78,7 @@ const EMPLOYEE_NAV_GROUPS = [
         label: "Scenario Planning",
         Icon: ScienceRounded,
       },
+      { id: "reports", label: "Reports & Forecast", Icon: AssessmentRounded },
     ],
   },
   {
@@ -106,7 +112,9 @@ const MANAGER_NAV_GROUPS = [
     items: [
       { id: "wallets", label: "Wallets", Icon: AccountBalanceWalletRounded },
       { id: "transactions", label: "Transactions", Icon: SwapHorizRounded },
+      { id: "income-expense", label: "Income & Expenses", Icon: PaymentsRounded },
       { id: "analytics", label: "Spending Analysis", Icon: InsightsRounded },
+      { id: "monthly-budgets", label: "My Monthly Budgets", Icon: DonutSmallRounded },
       {
         id: "approvals",
         label: "Approvals",
@@ -141,6 +149,7 @@ const MANAGER_NAV_GROUPS = [
         label: "Scenario Planning",
         Icon: ScienceRounded,
       },
+      { id: "reports", label: "Reports & Forecast", Icon: AssessmentRounded },
     ],
   },
   {
@@ -294,7 +303,7 @@ const NavigationBar = ({
                         justifyContent: mini ? "center" : "flex-start",
                         position: "relative",
                         color: active
-                          ? "#fff"
+                          ? "primary.contrastText"
                           : id === "logout"
                             ? "error.main"
                             : "text.primary",
@@ -329,7 +338,7 @@ const NavigationBar = ({
                           minWidth: mini ? "auto" : 34,
                           position: "relative",
                           color: active
-                            ? "#fff"
+                            ? "primary.contrastText"
                             : id === "logout"
                               ? "error.main"
                               : "text.secondary",

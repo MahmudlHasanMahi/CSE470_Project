@@ -6,6 +6,10 @@ import Dashboard from "../Employee/views/Dashboard.jsx";
 import { WalletsView } from "./views/WalletsView.jsx";
 import { TransactionsView } from "../Employee/views/TransactionsView.jsx";
 import { ExpenseAnalyticsView } from "../Employee/views/ExpenseAnalyticsView.jsx";
+import { IncomeExpenseView } from "../Employee/views/IncomeExpenseView.jsx";
+import { SavingsGoalsView } from "../Employee/views/SavingsGoalsView.jsx";
+import { ReportsForecastView } from "../Employee/views/ReportsForecastView.jsx";
+import { MonthlyBudgetsView } from "../Employee/views/MonthlyBudgetsView.jsx";
 import {
   AuditLogsView,
   DepartmentsView,
@@ -19,10 +23,7 @@ import FinancialScenariosView from "../Employee/views/FinancialScenariosView.jsx
 import LedgerPage from "../Employee/views/LedgerPage.jsx";
 import RecurringPage from "../Employee/views/RecurringPage.jsx";
 import { TransactionApprovalsView } from "../../components/TransactionApprovalsView.jsx";
-import {
-  BudgetsView,
-  SavingsView,
-} from "./views/BudgetsRecurringSavings.jsx";
+import { BudgetsView } from "./views/BudgetsRecurringSavings.jsx";
 import TeamLedgerPage from "./TeamLedgerPage.jsx";
 import {
   INITIAL_APPROVALS,
@@ -32,10 +33,8 @@ import {
   INITIAL_DEPARTMENTS,
   INITIAL_NOTIFICATIONS,
   INITIAL_RECURRING,
-  INITIAL_SAVINGS,
   INITIAL_TRANSACTIONS,
   INITIAL_WALLETS,
-  money,
 } from "./mockData.js";
 import { NOW, getScope, makeId, useList } from "./helpers.js";
 
@@ -69,7 +68,6 @@ export default function ManagerPage() {
   const [approvals, approvalList] = useList(INITIAL_APPROVALS);
   const [transactions, txList] = useList(INITIAL_TRANSACTIONS);
   const [recurring] = useList(INITIAL_RECURRING);
-  const [savings, savingsList] = useList(INITIAL_SAVINGS);
   const [departments, departmentList] = useList(INITIAL_DEPARTMENTS);
   const [auditLogs, auditList] = useList(INITIAL_AUDIT_LOGS);
   const [notifications, notificationList] = useList(INITIAL_NOTIFICATIONS);
@@ -159,11 +157,6 @@ export default function ManagerPage() {
     notify(`Budget policy saved for ${budget.category}.`);
   };
 
-  const allocateSavings = (id, amount) => {
-    savingsList.patch(id, (g) => ({ allocated: g.allocated + amount }));
-    notify(`Allocated ${money(amount)} to savings goal.`);
-  };
-
   const createDepartment = (dept) => {
     departmentList.add(dept);
     notify(`Department "${dept.name}" created.`);
@@ -229,7 +222,9 @@ export default function ManagerPage() {
             element={<WalletsView onNotifyToast={notify} />}
           />
           <Route path="transactions" element={<TransactionsView />} />
+          <Route path="income-expense" element={<IncomeExpenseView />} />
           <Route path="analytics" element={<ExpenseAnalyticsView />} />
+          <Route path="monthly-budgets" element={<MonthlyBudgetsView />} />
           <Route path="approvals" element={<TransactionApprovalsView />} />
           <Route
             path="budgets"
@@ -262,16 +257,8 @@ export default function ManagerPage() {
             path="audit"
             element={<AuditLogsView roleKey={roleKey} auditLogs={auditLogs} />}
           />
-          <Route
-            path="savings"
-            element={
-              <SavingsView
-                roleKey={roleKey}
-                savings={savings}
-                onAllocateSavings={allocateSavings}
-              />
-            }
-          />
+          <Route path="savings" element={<SavingsGoalsView />} />
+          <Route path="reports" element={<ReportsForecastView />} />
           <Route
             path="financial-health"
             element={<FinancialHealthView />}
