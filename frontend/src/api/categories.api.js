@@ -9,10 +9,24 @@ const getCategories = async (type) =>
 const createCategory = async (payload) =>
   (await api.post("/categories", payload)).data;
 
+const updateCategory = async ({ id, ...payload }) =>
+  (await api.patch(`/categories/${id}`, payload)).data;
+
 const deleteCategory = async (id) =>
   (await api.delete(`/categories/${id}`)).data;
 
 // ---------- hooks ----------
+
+// Category names and colours appear in analytics and budgets too, so all
+// three are refreshed after any category change.
+function useInvalidateCategoryData() {
+  const queryClient = useQueryClient();
+  return () => {
+    queryClient.invalidateQueries({ queryKey: ["categories"] });
+    queryClient.invalidateQueries({ queryKey: ["transactions", "analytics"] });
+    queryClient.invalidateQueries({ queryKey: ["budgets"] });
+  };
+}
 
 export function useCategories(type) {
   return useQuery({
@@ -22,21 +36,17 @@ export function useCategories(type) {
 }
 
 export function useCreateCategory() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: createCategory,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["categories"] });
-    },
-  });
+  const onSuccess = useInvalidateCategoryData();
+  return useMutation({ mutationFn: createCategory, onSuccess });
+}
+
+// PATCH /api/categories/:id: { name?, color? } (own categories only)
+export function useUpdateCategory() {
+  const onSuccess = useInvalidateCategoryData();
+  return useMutation({ mutationFn: updateCategory, onSuccess });
 }
 
 export function useDeleteCategory() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: deleteCategory,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["categories"] });
-    },
-  });
+  const onSuccess = useInvalidateCategoryData();
+  return useMutation({ mutationFn: deleteCategory, onSuccess });
 }

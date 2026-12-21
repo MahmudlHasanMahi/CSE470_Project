@@ -33,7 +33,7 @@ function currentDhakaMonth() {
 }
 
 function monthRangeDhaka(ym) {
-  if (!/^\d{4}-\d{2}$/.test(ym)) {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(ym)) {
     throw new BadRequestException('month must be in YYYY-MM format');
   }
   const [y, m] = ym.split('-').map(Number);
@@ -157,6 +157,7 @@ export class TransactionsService {
 
   // A missing wallet side means the other side is an external account.
   getTxnType(t) {
+    if (t.type === 'income') return 'income'; // manual income entries
     if (t.paymentMethod === 'CASH') return 'expense';
     if (t.sourceWalletId && t.destinationWalletId) return 'transfer';
     if (t.sourceWalletId) return t.externalAccountId ? 'payout' : 'expense';
@@ -225,7 +226,9 @@ export class TransactionsService {
     return new Prisma.Decimal(agg._sum.amount ?? 0);
   }
 
-  async createTransactionForUser(userId, body) {
+  // `extra` lets callers (e.g. manual income/expense tracking) set additional
+  // txn columns such as isManual; regular callers leave it out.
+  async createTransactionForUser(userId, body, extra = {}) {
     const amount = new Prisma.Decimal(body.amount);
     if (amount.lte(0))
       throw new BadRequestException('Amount must be greater than 0');
@@ -413,6 +416,7 @@ export class TransactionsService {
           createdBy: userId,
           approverId: approverIdForTxn,
           approvalReason,
+          ...extra,
         },
         include: {
           sourceWallet: { select: { id: true, name: true } },

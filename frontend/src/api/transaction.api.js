@@ -1,4 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import api from "./api";
 
 // ---------- requests ---------- :)
@@ -50,6 +55,7 @@ function useInvalidateAfterTransaction() {
   const queryClient = useQueryClient();
 
   return () => {
+    // ["transactions"] also covers ["transactions", "analytics"] (prefix match).
     queryClient.invalidateQueries({ queryKey: ["transactions"] });
     queryClient.invalidateQueries({ queryKey: ["wallets"] });
     queryClient.invalidateQueries({ queryKey: ["wallet"] });
@@ -73,6 +79,7 @@ export function useExpenseAnalytics(month) {
   return useQuery({
     queryKey: ["transactions", "analytics", month],
     queryFn: () => getExpenseAnalytics(month),
+    placeholderData: keepPreviousData,
   });
 }
 
