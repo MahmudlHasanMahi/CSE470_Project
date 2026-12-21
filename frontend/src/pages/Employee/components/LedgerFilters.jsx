@@ -12,6 +12,9 @@ import {
   EMPTY_FILTERS, METHOD_OPTIONS, SORT_OPTIONS, SOURCE_OPTIONS, STATUS_OPTIONS, countActiveFilters,
 } from "./ledgerMeta.js";
 
+// Lets a select show the text of its "any" option instead of looking empty.
+const SHOW_EMPTY = { select: { displayEmpty: true }, inputLabel: { shrink: true } };
+
 // Search box, advanced filters, sorting and export for the Ledger and the Team Ledger.
 // onChange receives only what changed, e.g. onChange({ status: "FAILED" }).
 export default function LedgerFilters({ filters, onChange, team = false, ownerLabel = "", total = 0 }) {
@@ -114,24 +117,24 @@ export default function LedgerFilters({ filters, onChange, team = false, ownerLa
           <TextField size="small" type="number" label="Min amount" value={filters.minAmount} onChange={set("minAmount")} inputProps={{ min: 0 }} />
           <TextField size="small" type="number" label="Max amount" value={filters.maxAmount} onChange={set("maxAmount")} inputProps={{ min: 0 }} />
 
-          <TextField size="small" select label="Money" value={filters.direction} onChange={set("direction")}>
+          <TextField size="small" select label="Money" value={filters.direction} onChange={set("direction")} slotProps={SHOW_EMPTY}>
             <MenuItem value="">In and out</MenuItem>
             <MenuItem value="IN">Money in</MenuItem>
             <MenuItem value="OUT">Money out</MenuItem>
           </TextField>
-          <TextField size="small" select label="Status" value={filters.status} onChange={set("status")}>
+          <TextField size="small" select label="Status" value={filters.status} onChange={set("status")} slotProps={SHOW_EMPTY}>
             <MenuItem value="">Any status</MenuItem>
             {STATUS_OPTIONS.map((status) => (
               <MenuItem key={status} value={status}>{status}</MenuItem>
             ))}
           </TextField>
-          <TextField size="small" select label="Payment method" value={filters.method} onChange={set("method")}>
+          <TextField size="small" select label="Payment method" value={filters.method} onChange={set("method")} slotProps={SHOW_EMPTY}>
             <MenuItem value="">Any method</MenuItem>
             {METHOD_OPTIONS.map((option) => (
               <MenuItem key={option} value={option}>{option}</MenuItem>
             ))}
           </TextField>
-          <TextField size="small" select label="Category" value={filters.categoryId} onChange={set("categoryId")}>
+          <TextField size="small" select label="Category" value={filters.categoryId} onChange={set("categoryId")} slotProps={SHOW_EMPTY}>
             <MenuItem value="">Any category</MenuItem>
             <MenuItem value="none">Uncategorized</MenuItem>
             {categories.map((category) => (
@@ -139,7 +142,7 @@ export default function LedgerFilters({ filters, onChange, team = false, ownerLa
             ))}
           </TextField>
 
-          <TextField size="small" select label="Type" value={filters.source} onChange={set("source")}>
+          <TextField size="small" select label="Type" value={filters.source} onChange={set("source")} slotProps={SHOW_EMPTY}>
             <MenuItem value="">Any type</MenuItem>
             {SOURCE_OPTIONS.map((option) => (
               <MenuItem key={option.value} value={option.value}>{option.label}</MenuItem>

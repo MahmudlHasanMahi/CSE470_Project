@@ -1,5 +1,5 @@
 import {
-    Chip, Paper, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TableSortLabel, Typography,
+    Chip, Paper, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TableSortLabel, Typography, Box
   } from "@mui/material";
   import { STATUS_COLORS, TYPE_COLORS, formatDay, transactionType } from "./ledgerMeta.js";
   
@@ -47,7 +47,7 @@ import {
     return (
       <Paper sx={{ borderRadius: 3, overflow: "hidden" }}>
         <TableContainer sx={{ maxHeight: "70vh" }}>
-          <Table stickyHeader sx={{ minWidth: showMember ? 1150 : 1000 }}>
+          <Table stickyHeader sx={{ minWidth: showMember ? 1250 : 1000 }}>
             <TableHead>
               <TableRow>
                 {head("Date", "date")}
@@ -68,18 +68,26 @@ import {
                 return (
                   <TableRow key={entry.id} hover sx={{ "&:last-child td": { borderBottom: 0 } }}>
                     <TableCell sx={{ whiteSpace: "nowrap" }}>{formatDay(entry.occurredAt)}</TableCell>
-                    <TableCell sx={{ minWidth: 240, maxWidth: 360 }}>
-                      <Typography variant="body2" fontWeight={700} noWrap title={entry.description || entry.reference}>
-                        {entry.description || "Transaction"}
-                      </Typography>
-                      <Typography variant="caption" color="text.secondary" noWrap title={entry.reference}>
-                        Ref {entry.reference}
-                      </Typography>
+                    <TableCell sx={{ minWidth: 240 }}>
+                      <Box sx={{ maxWidth: 300 }}>
+                        <Typography variant="body2" fontWeight={700} noWrap title={entry.description || entry.reference}>
+                          {entry.description || "Transaction"}
+                        </Typography>
+                        <Typography
+                          variant="caption"
+                          color="text.secondary"
+                          noWrap
+                          display="block"
+                          title={entry.reference}
+                        >
+                          Ref {entry.reference}
+                        </Typography>
+                      </Box>
                     </TableCell>
                     {showMember && (
-                      <TableCell>
-                        <Typography variant="body2">{entry.user?.name || "—"}</Typography>
-                        <Typography variant="caption" color="text.secondary">
+                      <TableCell sx={{ minWidth: 150 }}>
+                        <Typography variant="body2" noWrap>{entry.user?.name || "—"}</Typography>
+                        <Typography variant="caption" color="text.secondary" noWrap display="block">
                           {entry.user?.department?.name || ""}
                         </Typography>
                       </TableCell>

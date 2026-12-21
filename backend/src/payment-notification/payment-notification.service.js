@@ -2,7 +2,6 @@ import { Injectable, Dependencies, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 
 const DAY = 24 * 60 * 60 * 1000;
-// const UPCOMING_REMINDER_DAYS = 7;
 const SCHEDULE_TIME_ZONE = 'Asia/Dhaka';
 
 const utcDay = (date) => {
@@ -143,19 +142,6 @@ export class PaymentNotificationService {
           });
         }
       }
-    //   if (rp.status === 'ACTIVE' && !rp.autoPay && daysUntilDue < 0) {
-    //     const daysOverdue = Math.abs(daysUntilDue);
-    //     for (const notificationUserId of notificationUserIds) {
-    //       rows.push({
-    //         userId: notificationUserId,
-    //         recurringPaymentId: rp.id,
-    //         type: 'OVERDUE',
-    //         dueDate: rp.nextDueDate,
-    //         message: `Overdue: ${label} was due ${daysOverdue} day${daysOverdue === 1 ? '' : 's'} ago (${this.fmt(rp.nextDueDate)}).`,
-    //       });
-    //     }
-    //   }
-
       // 3. Schedule is about to end
       const daysUntilEnd = rp.endDate
         ? Math.round((utcDay(rp.endDate) - today) / DAY)

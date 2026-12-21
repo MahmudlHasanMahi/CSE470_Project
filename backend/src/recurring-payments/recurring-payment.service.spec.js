@@ -398,6 +398,7 @@ describe('RecurringPaymentsService.processDue', () => {
   });
 
   it('does not record a payment when the personal wallet has insufficient funds', async () => {
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
     const txnCreate = jest.fn();
     const ledgerUpsert = jest.fn();
     const tx = {
@@ -439,12 +440,13 @@ describe('RecurringPaymentsService.processDue', () => {
     };
     const service = new RecurringPaymentsService(prisma, {});
 
-    // await expect(service.processDue('employee-1')).rejects.toThrow(
-    //   'Insufficient personal wallet balance',
-    // );
     await expect(service.processDue('employee-1')).resolves.toEqual({ processed: 0 });
     expect(txnCreate).not.toHaveBeenCalled();
     expect(ledgerUpsert).not.toHaveBeenCalled();
+    expect(errorSpy).toHaveBeenCalledWith(
+      'Auto-pay failed for schedule netflix: Insufficient personal wallet balance',
+    );
+    errorSpy.mockRestore();
   });
 });
 
