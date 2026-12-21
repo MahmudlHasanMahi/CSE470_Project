@@ -55,4 +55,23 @@ describe('shared-expenses calculator', () => {
       }),
     ).toBe(0);
   });
+
+  test('keeps the remaining amount open after a partial settlement', () => {
+    expect(
+      netBalanceForPair({
+        aId: 'debtor',
+        bId: 'creditor',
+        entries: [
+          {
+            creditorId: 'creditor',
+            debtorId: 'debtor',
+            amount: '90.00',
+          },
+        ],
+        settlements: [
+          { fromUserId: 'debtor', toUserId: 'creditor', amount: '30.00' },
+        ],
+      }),
+    ).toBe(-6000);
+  });
 });

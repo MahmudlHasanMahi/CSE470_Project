@@ -60,6 +60,13 @@ export class SharedExpensesService {
     const totalPaisa = this.requirePaisa(body.totalAmount, 'totalAmount');
     if (totalPaisa <= 0)
       throw new BadRequestException('totalAmount must be greater than 0');
+    if (
+      body.walletId != null &&
+      typeof body.walletId !== 'string'
+    ) {
+      throw new BadRequestException('walletId must be a string');
+    }
+    const walletId = body.walletId?.trim() || null;
 
     if (!Array.isArray(body.participantIds) || body.participantIds.length < 1)
       throw new BadRequestException('At least one participant is required');
@@ -130,6 +137,48 @@ export class SharedExpensesService {
     }
 
     const expense = await this.prisma.$transaction(async (tx) => {
+      const wallet = await tx.wallet.findFirst({
+        where: {
+          userId,
+          departmentId: null,
+          status: 'active',
+          ...(walletId ? { id: walletId } : {}),
+        },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        select: { id: true },
+      });
+      if (!wallet)
+        throw new BadRequestException(
+          'An active personal wallet is required',
+        );
+
+      const amount = decimalFromPaisa(totalPaisa);
+      const debit = await tx.wallet.updateMany({
+        where: {
+          id: wallet.id,
+          userId,
+          status: 'active',
+          balance: { gte: amount },
+        },
+        data: { balance: { decrement: amount } },
+      });
+      if (!debit.count)
+        throw new BadRequestException('Insufficient wallet balance');
+
+      await tx.txn.create({
+        data: {
+          reference: `TX-${randomUUID()}`,
+          type: 'expense',
+          amount,
+          status: 'posted',
+          paymentMethod: 'WALLET',
+          sourceWalletId: wallet.id,
+          description: title,
+          createdBy: userId,
+          occurredAt: expenseDate,
+        },
+      });
+
       const created = await tx.sharedExpense.create({
         data: {
           paidById: userId,
@@ -426,14 +475,14 @@ export class SharedExpensesService {
             aId: userId,
             bId: counterpartyId,
           });
+          if (netPaisa === 0)
+            throw new BadRequestException(
+              'There is no outstanding balance to settle',
+            );
           const callerIsDebtor = netPaisa < 0;
           if (body.method === 'wallet' && !callerIsDebtor)
             throw new BadRequestException(
               'Only the debtor can make a wallet settlement',
-            );
-          if (body.method === 'manual' && netPaisa <= 0)
-            throw new BadRequestException(
-              'Only the creditor can record a manual settlement',
             );
           const owedPaisa = Math.abs(netPaisa);
           if (amountPaisa > owedPaisa)
@@ -441,87 +490,85 @@ export class SharedExpensesService {
               'Amount exceeds the outstanding balance',
             );
 
-          let fromUserId;
-          let toUserId;
-          let txn = null;
-          if (body.method === 'wallet') {
-            fromUserId = userId;
-            toUserId = counterpartyId;
-            const [debtorWallet, creditorWallet] = await Promise.all([
-              tx.wallet.findFirst({
-                where: {
-                  userId,
-                  ...(body.walletId ? { id: body.walletId } : {}),
-                },
-              }),
-              tx.wallet.findFirst({
-                where: { userId: counterpartyId },
-              }),
-            ]);
-            if (!debtorWallet || !creditorWallet)
-              throw new BadRequestException(
-                'Both users must have a personal wallet to settle by wallet',
-              );
-            if (
-              debtorWallet.status !== 'active' ||
-              creditorWallet.status !== 'active'
-            )
-              throw new BadRequestException(
-                'Both personal wallets must be active',
-              );
-
-            const violations =
-              await this.transactionsService.findLimitViolations(
-                userId,
-                debtorWallet.id,
-                amount,
-                tx,
-              );
-            if (violations.length)
-              throw new BadRequestException(violations.join('; '));
-
-            const debit = await tx.wallet.updateMany({
+          const fromUserId = callerIsDebtor ? userId : counterpartyId;
+          const toUserId = callerIsDebtor ? counterpartyId : userId;
+          const personalWallet = (ownerId, walletId) =>
+            tx.wallet.findFirst({
               where: {
-                id: debtorWallet.id,
-                userId,
+                userId: ownerId,
+                departmentId: null,
                 status: 'active',
-                balance: { gte: amount },
+                ...(walletId ? { id: walletId } : {}),
               },
-              data: { balance: { decrement: amount } },
+              orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
             });
-            if (!debit.count)
-              throw new BadRequestException('Insufficient wallet balance');
+          const callerWalletId = body.walletId || undefined;
+          const [payerWallet, recipientWallet] = await Promise.all([
+            personalWallet(
+              fromUserId,
+              fromUserId === userId ? callerWalletId : undefined,
+            ),
+            personalWallet(
+              toUserId,
+              toUserId === userId ? callerWalletId : undefined,
+            ),
+          ]);
+          if (!payerWallet || !recipientWallet)
+            throw new BadRequestException(
+              'Both users must have an active personal wallet to settle',
+            );
 
-            const credit = await tx.wallet.updateMany({
-              where: {
-                id: creditorWallet.id,
-                userId: counterpartyId,
-                status: 'active',
-              },
-              data: { balance: { increment: amount } },
-            });
-            if (!credit.count)
-              throw new BadRequestException(
-                'Creditor personal wallet is not active',
-              );
+          const violations =
+            await this.transactionsService.findLimitViolations(
+              fromUserId,
+              payerWallet.id,
+              amount,
+              tx,
+            );
+          if (violations.length)
+            throw new BadRequestException(violations.join('; '));
 
-            txn = await tx.txn.create({
-              data: {
-                reference: `TX-${randomUUID()}`,
-                type: 'settlement',
-                amount,
-                status: 'posted',
-                paymentMethod: 'WALLET',
-                sourceWalletId: debtorWallet.id,
-                destinationWalletId: creditorWallet.id,
-                description: 'Settlement',
-                createdBy: userId,
-              },
-            });
-          } else {
-            fromUserId = counterpartyId;
-            toUserId = userId;
-          }
+          const debit = await tx.wallet.updateMany({
+            where: {
+              id: payerWallet.id,
+              userId: fromUserId,
+              status: 'active',
+              balance: { gte: amount },
+            },
+            data: { balance: { decrement: amount } },
+          });
+          if (!debit.count)
+            throw new BadRequestException('Insufficient wallet balance');
+
+          const credit = await tx.wallet.updateMany({
+            where: {
+              id: recipientWallet.id,
+              userId: toUserId,
+              status: 'active',
+            },
+            data: { balance: { increment: amount } },
+          });
+          if (!credit.count)
+            throw new BadRequestException(
+              'Recipient personal wallet is not active',
+            );
+
+          const txn = await tx.txn.create({
+            data: {
+              reference: `TX-${randomUUID()}`,
+              type: 'settlement',
+              amount,
+              status: 'posted',
+              paymentMethod: body.method === 'wallet' ? 'WALLET' : 'CASH',
+              sourceWalletId: payerWallet.id,
+              destinationWalletId: recipientWallet.id,
+              description:
+                body.method === 'wallet'
+                  ? 'IOU wallet settlement'
+                  : 'IOU manual cash settlement',
+              createdBy: fromUserId,
+            },
+          });
 
           const settlement = await tx.iouSettlement.create({
             data: {
@@ -529,11 +576,16 @@ export class SharedExpensesService {
               toUserId,
               amount,
               method: body.method,
-              txnId: txn?.id ?? null,
+              txnId: txn.id,
               note: body.note ? String(body.note) : null,
             },
             include: { txn: { select: { id: true, reference: true } } },
           });
+          if (body.method === 'wallet') {
+            await tx.iouSettlementNotification.create({
+              data: { userId: toUserId, settlementId: settlement.id },
+            });
+          }
           return {
             ...settlement,
             amount: money(settlement.amount),
@@ -548,6 +600,48 @@ export class SharedExpensesService {
         );
       throw error;
     }
+  }
+
+  listSettlementNotifications(userId) {
+    return this.prisma.iouSettlementNotification.findMany({
+      where: { userId },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+      include: {
+        settlement: {
+          select: {
+            amount: true,
+            fromUser: { select: { name: true } },
+          },
+        },
+      },
+    });
+  }
+
+  async settlementNotificationUnreadCount(userId) {
+    const count = await this.prisma.iouSettlementNotification.count({
+      where: { userId, isRead: false },
+    });
+    return { count };
+  }
+
+  async markSettlementNotificationRead(userId, notificationId) {
+    const notification = await this.prisma.iouSettlementNotification.findFirst({
+      where: { id: notificationId, userId },
+    });
+    if (!notification) throw new NotFoundException('Notification not found');
+    return this.prisma.iouSettlementNotification.update({
+      where: { id: notificationId },
+      data: { isRead: true },
+    });
+  }
+
+  async markAllSettlementNotificationsRead(userId) {
+    const result = await this.prisma.iouSettlementNotification.updateMany({
+      where: { userId, isRead: false },
+      data: { isRead: true },
+    });
+    return { updated: result.count };
   }
 
   presentExpense(expense, shares = null) {

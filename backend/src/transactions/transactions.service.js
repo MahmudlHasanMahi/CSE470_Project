@@ -11,6 +11,7 @@ import { Prisma } from '@prisma/client';
 import { randomInt, randomUUID } from 'node:crypto';
 import { access, mkdir, unlink, writeFile } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
+import { EXPENSE_TYPES } from './transaction-types';
 
 const PAYMENT_METHODS = [
   'CASH',
@@ -821,7 +822,7 @@ export class TransactionsService {
     const txns = await this.prisma.txn.findMany({
       where: {
         status: 'posted',
-        type: { in: ['expense', 'payout'] },
+        type: { in: EXPENSE_TYPES },
         occurredAt: { gte: windowStart, lt: windowEnd },
         createdBy: userId,
       },
@@ -857,7 +858,7 @@ export class TransactionsService {
       }
 
       const catKey = t.category?.id || 'uncategorized';
-      const catName = t.category?.name || 'Uncategorized';
+      const catName = t.category?.name || 'Others';
       const catColor = t.category?.color || '#6B6080';
 
       if (!byCategory.has(catKey)) {

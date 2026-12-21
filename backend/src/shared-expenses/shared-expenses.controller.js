@@ -3,6 +3,7 @@ import {
   Get,
   Post,
   Delete,
+  Patch,
   Bind,
   Body,
   Param,
@@ -55,6 +56,37 @@ export class IousController {
   @Bind(Req(), Body())
   create(req, body) {
     return this.sharedExpensesService.createIou(req.user.id, body);
+  }
+
+  @Get('notifications')
+  @Bind(Req())
+  notifications(req) {
+    return this.sharedExpensesService.listSettlementNotifications(req.user.id);
+  }
+
+  @Get('notifications/unread-count')
+  @Bind(Req())
+  unreadNotificationCount(req) {
+    return this.sharedExpensesService.settlementNotificationUnreadCount(
+      req.user.id,
+    );
+  }
+
+  @Patch('notifications/read-all')
+  @Bind(Req())
+  markAllNotificationsRead(req) {
+    return this.sharedExpensesService.markAllSettlementNotificationsRead(
+      req.user.id,
+    );
+  }
+
+  @Patch('notifications/:id/read')
+  @Bind(Req(), Param('id'))
+  markNotificationRead(req, id) {
+    return this.sharedExpensesService.markSettlementNotificationRead(
+      req.user.id,
+      id,
+    );
   }
 
   @Delete(':id')
