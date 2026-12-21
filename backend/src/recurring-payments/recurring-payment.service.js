@@ -326,7 +326,6 @@ export class RecurringPaymentsService {
       ]);
       return updated;
     }
-    // return this.prisma.recurringPayment.update({ where: { id }, data: { status } });
     const data = { status };
     if (status === 'ACTIVE' && rp.status === 'PAUSED') {
       // Don't charge for periods that passed while the schedule was paused
@@ -399,7 +398,6 @@ export class RecurringPaymentsService {
     const due = await db.recurringPayment.findMany({
       where: {
         status: 'ACTIVE',
-        // autoPay: true,
         ...(includeManual ? {} : { autoPay: true }),
         nextDueDate: { lte: dueThrough },
         ...(userId ? { userId } : {}),
@@ -562,7 +560,6 @@ export class RecurringPaymentsService {
           await tx.paymentNotification.updateMany({
             where: {
               recurringPaymentId: rp.id,
-              // type: 'UPCOMING',
               type: { in: ['UPCOMING', 'OVERDUE'] },
               dueDate: dueAt,
               isRead: false,

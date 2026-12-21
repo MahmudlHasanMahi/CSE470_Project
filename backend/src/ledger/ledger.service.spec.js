@@ -242,6 +242,25 @@ describe('LedgerService.sendPayment', () => {
 });
 
 describe('LedgerService search, filters and export', () => {
+  it('syncs wallet transactions once per scope interval and refreshes exports', async () => {
+    const prisma = makePrisma({ roleName: 'employee' });
+    const service = new LedgerService(prisma);
+    const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(100_000);
+
+    try {
+      await service.list('emp-1', {});
+      await service.list('emp-1', {});
+
+      expect(prisma.txn.findMany).toHaveBeenCalledTimes(1);
+
+      await service.exportMine('emp-1', {});
+
+      expect(prisma.txn.findMany).toHaveBeenCalledTimes(2);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
   it('turns every filter into one query and sorts as asked', async () => {
     const prisma = makePrisma({ roleName: 'employee' });
     const service = new LedgerService(prisma);

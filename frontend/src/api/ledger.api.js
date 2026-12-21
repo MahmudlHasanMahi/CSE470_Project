@@ -33,7 +33,10 @@ export const useCreateLedgerEntry = () => {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body) => api.post('/ledger', body).then((r) => r.data),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['ledger'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['ledger'] });
+      qc.invalidateQueries({ queryKey: ['team-ledger'] });
+    },
   });
 };
 
@@ -41,7 +44,10 @@ export const useImportLedger = () => {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body) => api.post('/ledger/import', body).then((r) => r.data),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['ledger'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['ledger'] });
+      qc.invalidateQueries({ queryKey: ['team-ledger'] });
+    },
   });
 };
 

@@ -338,7 +338,7 @@ enum RecurringStatus {
 
 model ImportBatch {
   id           String        @id @default(uuid())
-  userId       String        @map("user_id") // CHECK: must match User.id type
+  userId       String        @map("user_id")
   fileName     String?       @map("file_name")
   totalRows    Int           @map("total_rows")
   importedRows Int           @map("imported_rows")
@@ -352,7 +352,7 @@ model ImportBatch {
 
 model LedgerEntry {
   id                 String          @id @default(uuid())
-  userId             String          @map("user_id") // CHECK
+  userId             String          @map("user_id")
   reference          String
   direction          LedgerDirection
   amount             Decimal         @db.Decimal(14, 2)
@@ -377,7 +377,7 @@ model LedgerEntry {
 
 model RecurringPayment {
   id              String               @id @default(uuid())
-  userId          String               @map("user_id") // CHECK
+  userId          String               @map("user_id")
   recipientUserId String?              @map("recipient_user_id")
   departmentId    String?              @map("department_id")
   categoryId      String?              @map("category_id")

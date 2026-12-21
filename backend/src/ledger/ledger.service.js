@@ -20,6 +20,7 @@ const SORT_FIELDS = {
 };
 const EXPORT_LIMIT = 5000;
 const DHAKA_OFFSET = '+06:00';
+const SYNC_INTERVAL_MS = 15_000;
 
 // Maps a wallet transaction status to a ledger status
 const txnLedgerStatus = (status) => {
@@ -35,6 +36,7 @@ const txnLedgerStatus = (status) => {
 export class LedgerService {
   constructor(prisma) {
     this.prisma = prisma;
+    this.syncedAt = new Map();
   }
 
   newReference(prefix = 'TXN') {
@@ -90,15 +92,13 @@ export class LedgerService {
     if (error) throw new BadRequestException(error);
     const categoryId = await this.resolveCategoryId(userId, dto.categoryId);
     try {
-      return await this.ledgerEntryCreate({ ...data, userId, categoryId, source: 'MANUAL' });
+      return await this.prisma.ledgerEntry.create({
+        data: { ...data, userId, categoryId, source: 'MANUAL' },
+      });
     } catch (e) {
       if (e.code === 'P2002') throw new BadRequestException('Reference already exists');
       throw e;
     }
-  }
-
-  ledgerEntryCreate(data) {
-    return this.prisma.ledgerEntry.create({ data });
   }
 
   async assertCanRecord(userId) {
@@ -422,13 +422,16 @@ export class LedgerService {
   }
 
   async list(userId, query) {
-    await this.syncFromTransactions(this.myTxnScope(userId));
+    await this.syncFromTransactions(this.myTxnScope(userId), `me:${userId}`);
     return this.listByWhere(this.withFilters({ userId }, query), query);
   }
 
   async listTeam(userId, query) {
     const scope = await this.resolveTeamScope(userId);
-    await this.syncFromTransactions(this.teamTxnScope(scope));
+    await this.syncFromTransactions(
+      this.teamTxnScope(scope),
+      `team:${scope.departmentId || 'org'}`,
+    );
     return this.listByWhere(
       this.withFilters(scope.where, query, true),
       query,
@@ -438,13 +441,17 @@ export class LedgerService {
   }
 
   async exportMine(userId, query) {
-    await this.syncFromTransactions(this.myTxnScope(userId));
+    await this.syncFromTransactions(this.myTxnScope(userId), `me:${userId}`, true);
     return this.exportRows(this.withFilters({ userId }, query), query, { scope: 'personal' }, false);
   }
 
   async exportTeam(userId, query) {
     const scope = await this.resolveTeamScope(userId);
-    await this.syncFromTransactions(this.teamTxnScope(scope));
+    await this.syncFromTransactions(
+      this.teamTxnScope(scope),
+      `team:${scope.departmentId || 'org'}`,
+      true,
+    );
     return this.exportRows(
       this.withFilters(scope.where, query, true),
       query,
@@ -477,7 +484,14 @@ export class LedgerService {
 
   // Copies wallet transactions into the ledger (status and category). Safe to run repeatedly.
   // Recurring payments are skipped because they write their own ledger rows.
-  async syncFromTransactions(txnWhere) {
+  async syncFromTransactions(txnWhere, key, force = false) {
+    const now = Date.now();
+    const lastSynced = key ? this.syncedAt.get(key) : undefined;
+    if (key && !force && lastSynced !== undefined && now - lastSynced < SYNC_INTERVAL_MS) {
+      return;
+    }
+    if (key) this.syncedAt.set(key, now);
+
     try {
       const txns = await this.prisma.txn.findMany({
         where: { recurringPaymentId: null, ...txnWhere },
