@@ -88,6 +88,7 @@ export function useSettleBalance() {
         invalidateBalances(queryClient),
         invalidateExpenses(queryClient),
         refreshFinancialData(),
+        queryClient.invalidateQueries({ queryKey: ["reports"] }),
       ]);
     },
   });

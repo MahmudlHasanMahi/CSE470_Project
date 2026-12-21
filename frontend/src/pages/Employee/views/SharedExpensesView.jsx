@@ -374,6 +374,7 @@ export default function SharedExpensesView() {
   const [activeTab, setActiveTab] = useState(0);
   const [settleBalanceRow, setSettleBalanceRow] = useState(null);
   const [settleAmount, setSettleAmount] = useState("");
+  const [settleMethod, setSettleMethod] = useState("wallet");
   const [selectedWalletId, setSelectedWalletId] = useState("");
   const [expenseOpen, setExpenseOpen] = useState(false);
   const [expenseForm, setExpenseForm] = useState(expenseFormDefaults);
@@ -454,6 +455,9 @@ export default function SharedExpensesView() {
   const openSettleDialog = (balance) => {
     setSettleBalanceRow(balance);
     setSettleAmount(amountText(Math.abs(Number(balance.netBalance))));
+    setSettleMethod(
+      balance.direction === "you_owe_them" ? "wallet" : "manual",
+    );
     setSelectedWalletId(activeWallets[0]?.id || "");
   };
 
@@ -463,23 +467,24 @@ export default function SharedExpensesView() {
       toast.error("Enter an amount no greater than the outstanding balance.");
       return;
     }
-    const debtorPays = settleBalanceRow.direction === "you_owe_them";
-    if (debtorPays && !wallet) {
-      toast.error("You need an active personal wallet to pay by wallet.");
+    if (!wallet) {
+      toast.error("An active personal wallet is required to record a settlement.");
       return;
     }
     settleBalance.mutate(
       {
         counterpartyId: settleBalanceRow.userId,
         amount: settleAmount,
-        method: debtorPays ? "wallet" : "manual",
-        ...(debtorPays && wallet ? { walletId: wallet.id } : {}),
+        method: settleMethod,
+        walletId: wallet.id,
       },
       {
         onSuccess: () => {
           setSettleBalanceRow(null);
           toast.success(
-            debtorPays ? "Wallet settlement recorded." : "Manual settlement recorded.",
+            settleMethod === "wallet"
+              ? "Wallet settlement recorded."
+              : "Manual payment recorded; both wallet balances were updated.",
           );
         },
         onError: (error) =>
@@ -862,6 +867,26 @@ export default function SharedExpensesView() {
                       Math.abs(Number(settleBalanceRow?.netBalance) || 0),
                     )}.`}
               </Alert>
+              {settleBalanceRow?.direction === "you_owe_them" && (
+                <FormControl>
+                  <RadioGroup
+                    row
+                    value={settleMethod}
+                    onChange={(event) => setSettleMethod(event.target.value)}
+                  >
+                    <FormControlLabel
+                     value="wallet"
+                     control={<Radio />}
+                     label="Pay by wallet"
+                    />
+                    <FormControlLabel
+                     value="manual"
+                     control={<Radio />}
+                     label="I paid manually"
+                    />
+                  </RadioGroup>
+                </FormControl>
+              )}
               {settleBalanceRow?.direction === "you_owe_them" ? (
                 <>
                   {walletsQuery.error ? (
@@ -874,11 +899,16 @@ export default function SharedExpensesView() {
                   ) : wallet ? (
                     <Tile>
                       <Typography variant="body2" fontWeight={600}>
-                        Pay from my wallet
+                        {settleMethod === "wallet"
+                          ? "Pay from my wallet"
+                          : "Record manual payment"}
                       </Typography>
                       <Caption block sx={{ mt: 0.35 }}>
                         {wallet.name} · available balance{" "}
-                        {formatTaka(wallet.balance)}
+                        {formatTaka(wallet.balance)}. Both wallets will update;
+                        {settleMethod === "wallet"
+                          ? " the payment uses the wallet transfer method."
+                          : " the payment is recorded as cash."}
                       </Caption>
                     </Tile>
                   ) : (
@@ -891,14 +921,31 @@ export default function SharedExpensesView() {
                   )}
                 </>
               ) : (
-                <Tile>
-                  <Typography variant="body2" fontWeight={600}>
-                    I received it manually
-                  </Typography>
-                  <Caption block sx={{ mt: 0.35 }}>
-                    This records cash or another payment without changing wallet balances.
-                  </Caption>
-                </Tile>
+                walletsQuery.isLoading ? (
+                  <Caption>Loading wallet balance…</Caption>
+                ) : walletsQuery.error ? (
+                  <Alert severity="error">
+                    {apiErrorMessage(
+                      walletsQuery.error,
+                      "Could not load your wallet.",
+                    )}
+                  </Alert>
+                ) : wallet ? (
+                  <Tile>
+                    <Typography variant="body2" fontWeight={600}>
+                      I received it manually
+                    </Typography>
+                    <Caption block sx={{ mt: 0.35 }}>
+                      Your {wallet.name} wallet will be credited; the payer's
+                      first active personal wallet will be debited.
+                    </Caption>
+                  </Tile>
+                ) : (
+                  <Alert severity="warning">
+                    Both users need an active personal wallet to record this
+                    payment.
+                  </Alert>
+                )
               )}
               <TextField
                 autoFocus
@@ -943,15 +990,18 @@ export default function SharedExpensesView() {
               disabled={
                 !settleIsValid ||
                 settleBalance.isPending ||
-                (settleBalanceRow?.direction === "you_owe_them" &&
-                  (!wallet || walletsQuery.isLoading))
+                !wallet ||
+                walletsQuery.isLoading ||
+                Boolean(walletsQuery.error)
               }
             >
               {settleBalance.isPending
                 ? "Saving…"
-                : settleBalanceRow?.direction === "you_owe_them"
+                : settleMethod === "wallet"
                   ? "Pay from my wallet"
-                  : "I received it manually"}
+                  : settleBalanceRow?.direction === "you_owe_them"
+                    ? "I paid manually"
+                    : "I received it manually"}
             </Button>
           </DialogActions>
         </Box>

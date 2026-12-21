@@ -16,11 +16,11 @@ import {
   parseDateKey,
 } from '../lib/dhaka-time';
 import { dec, money, parsePositiveAmount } from '../lib/money';
+import { EXPENSE_TYPES, INCOME_TYPES } from './transaction-types';
 
-// Txn.type values that count as money coming in / going out for the user.
-// "income" is used by manual entries; the others come from wallet flows.
-export const INCOME_TYPES = ['income', 'deposit', 'payin'];
-export const EXPENSE_TYPES = ['expense', 'payout'];
+// Txn.type values counted as income or expense in personal reports.
+// "income" is used by manual entries; settlement is an outgoing IOU payment.
+export { EXPENSE_TYPES, INCOME_TYPES } from './transaction-types';
 
 // Public (lower-case) payment methods and how they are stored in txn.payment_method.
 // Stored values stay upper-case to match the existing wallet code.
