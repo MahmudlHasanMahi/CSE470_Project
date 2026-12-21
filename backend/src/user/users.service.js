@@ -102,6 +102,8 @@ export class UsersService {
       })),
       departments,
     };
+  }
+
   // Active employees in the signed-in manager's department. Org admins get
   // everyone when they have no department of their own.
   async getDepartmentMembers(userId) {
