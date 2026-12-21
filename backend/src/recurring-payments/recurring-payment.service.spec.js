@@ -226,7 +226,10 @@ describe('RecurringPaymentsService.processDue', () => {
       },
       department: {
         findUnique: jest.fn().mockResolvedValue({
-          wallet: { id: 'department-wallet', status: 'active' },
+          wallets: [
+            { id: 'department-wallet', status: 'active' },
+            { id: 'other-department-wallet', status: 'active' },
+          ],
         }),
       },
       wallet: {

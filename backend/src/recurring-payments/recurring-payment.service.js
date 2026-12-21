@@ -169,13 +169,20 @@ export class RecurringPaymentsService {
 
       const department = await this.prisma.department.findUnique({
         where: { id: departmentId },
-        include: { wallet: { select: { id: true, status: true } } },
+        include: {
+          wallets: {
+            where: { status: 'active' },
+            orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+            take: 1,
+            select: { id: true, status: true },
+          },
+        },
       });
       if (!department) throw new NotFoundException('Department not found');
       if (!isOrgAdmin && department.managerId !== userId) {
         throw new ForbiddenException('You can only schedule payments for your department');
       }
-      if (!department.wallet || department.wallet.status !== 'active') {
+      if (!department.wallets[0]) {
         throw new BadRequestException('The department needs an active wallet to fund this schedule');
       }
 
@@ -428,9 +435,16 @@ export class RecurringPaymentsService {
             if (rp.departmentId) {
               const department = await tx.department.findUnique({
                 where: { id: rp.departmentId },
-                include: { wallet: true },
+                include: {
+                  wallets: {
+                    where: { status: 'active' },
+                    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+                    take: 1,
+                  },
+                },
               });
-              if (!department?.wallet || department.wallet.status !== 'active') {
+              const departmentWallet = department?.wallets[0];
+              if (!departmentWallet) {
                 throw new BadRequestException('Department wallet is missing or inactive');
               }
 
@@ -446,7 +460,7 @@ export class RecurringPaymentsService {
 
               const debit = await tx.wallet.updateMany({
                 where: {
-                  id: department.wallet.id,
+                  id: departmentWallet.id,
                   status: 'active',
                   balance: { gte: rp.amount },
                 },
@@ -470,7 +484,7 @@ export class RecurringPaymentsService {
                   amount: rp.amount,
                   status: 'posted',
                   paymentMethod: rp.paymentMethod.replace(/ /g, '_'),
-                  sourceWalletId: department.wallet.id,
+                  sourceWalletId: departmentWallet.id,
                   destinationWalletId: employeeWallet?.id || null,
                   description: paymentDescription(rp),
                   createdBy: rp.userId,
