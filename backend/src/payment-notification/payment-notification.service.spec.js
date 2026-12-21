@@ -289,6 +289,26 @@ describe('PaymentNotificationService.generate', () => {
     const rows = createMany.mock.calls[0][0].data;
     expect(rows.map((row) => row.type)).toEqual(['ENDING']);
   });
+
+  it('clears unread reminders whose date has already passed', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-12-19T12:00:00.000Z'));
+    const updateMany = jest.fn().mockResolvedValue({ count: 1 });
+    const prisma = {
+      recurringPayment: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentNotification: { createMany: jest.fn(), updateMany },
+    };
+
+    await new PaymentNotificationService(prisma).generate();
+
+    expect(updateMany).toHaveBeenCalledWith({
+      where: {
+        type: { in: ['UPCOMING', 'ENDING'] },
+        isRead: false,
+        dueDate: { lt: new Date('2026-12-19T00:00:00.000Z') },
+      },
+      data: { isRead: true },
+    });
+  });
 });
 
 describe('PaymentNotificationService.list', () => {

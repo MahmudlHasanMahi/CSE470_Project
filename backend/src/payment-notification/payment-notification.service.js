@@ -59,6 +59,17 @@ export class PaymentNotificationService {
   async generate(userId) {
     const now = new Date();
     const today = scheduleDay(now);
+    // A reminder for a date that has already passed is no longer useful, so clear it
+    await this.prisma.paymentNotification.updateMany({
+      where: {
+        type: { in: ['UPCOMING', 'ENDING'] },
+        isRead: false,
+        dueDate: { lt: new Date(today) },
+        ...(userId ? { userId } : {}),
+      },
+      data: { isRead: true },
+    });
+    
     const schedules = await this.prisma.recurringPayment.findMany({
       where: {
         AND: [

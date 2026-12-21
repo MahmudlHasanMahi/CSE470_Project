@@ -7,12 +7,8 @@ import { usePaymentNotifications } from "../../../api/payment-notifications.api.
 import { useRecurring } from "../../../api/recurring.api.js";
 import PaymentAlertActions from "./PaymentAlertActions.jsx";
 
-const COLORS = { UPCOMING: "info", OVERDUE: "error", ENDING: "warning" };
-const LABELS = {
-  UPCOMING: "NEXT PAYMENT",
-  OVERDUE: "OVERDUE",
-  ENDING: "RENEWAL",
-};
+const COLORS = { UPCOMING: "info", ENDING: "info", OVERDUE: "error" };
+const LABELS = { UPCOMING: "REMINDER", ENDING: "REMINDER", OVERDUE: "ACTION NEEDED" };
 
 export default function DueAlertsCard({ max = 3, showEmpty = false }) {
   const navigate = useNavigate();

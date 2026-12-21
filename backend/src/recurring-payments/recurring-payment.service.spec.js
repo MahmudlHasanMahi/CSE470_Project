@@ -514,3 +514,59 @@ describe('RecurringPaymentsService.continueRecurring', () => {
     expect(prisma.recurringPayment.update).toBeUndefined();
   });
 });
+
+
+describe('RecurringPaymentsService.addInterval', () => {
+  const service = new RecurringPaymentsService({}, {});
+  const iso = (date) => date.toISOString().slice(0, 10);
+
+  it('repeats every N days and every N weeks', () => {
+    const start = new Date('2026-12-23T00:00:00.000Z');
+    expect(iso(service.addInterval(start, 'DAILY', 3))).toBe('2026-12-26');
+    expect(iso(service.addInterval(start, 'WEEKLY', 2))).toBe('2027-01-06');
+  });
+
+  it('keeps the original day of the month after a short month', () => {
+    const february = service.addInterval(new Date('2027-01-31T00:00:00.000Z'), 'MONTHLY', 1, 31);
+    expect(iso(february)).toBe('2027-02-28');
+    expect(iso(service.addInterval(february, 'MONTHLY', 1, 31))).toBe('2027-03-31');
+  });
+});
+
+describe('RecurringPaymentsService.create (managers)', () => {
+  it('lets a manager schedule a personal subscription from their own wallet', async () => {
+    const create = jest.fn().mockResolvedValue({
+      id: 'netflix',
+      autoPay: true,
+      nextDueDate: new Date(Date.now() + 5 * 24 * 60 * 60 * 1000),
+    });
+    const tx = { recurringPayment: { create } };
+    const prisma = {
+      user: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'manager-1',
+          name: 'Manager One',
+          departmentId: 'dept-1',
+          role: { name: 'manager' },
+          managedDepartment: { id: 'dept-1' },
+        }),
+      },
+      $transaction: jest.fn((callback) => callback(tx)),
+    };
+
+    await new RecurringPaymentsService(prisma, {}).create('manager-1', {
+      kind: 'PERSONAL',
+      name: 'Netflix',
+      amount: 500,
+      frequency: 'MONTHLY',
+      paymentMethod: 'CARD',
+      startDate: new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+    });
+
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ kind: 'PERSONAL', departmentId: null, recipient: 'Netflix' }),
+      }),
+    );
+  });
+});

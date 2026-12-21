@@ -5,7 +5,7 @@ import { usePaymentNotifications } from "../../../api/payment-notifications.api.
 import { StatCard } from "./SharedUI.jsx";
 
 const PRIORITY = { OVERDUE: 0, UPCOMING: 1, ENDING: 2 };
-const SHORT = { OVERDUE: "Overdue", UPCOMING: "Next payment", ENDING: "Renewal" };
+const SHORT = { OVERDUE: "Action needed", UPCOMING: "Reminder", ENDING: "Reminder" };
 
 // One dashboard card: unread payment alerts. Click opens the full Payment Alerts page.
 export default function DueAlertsSummary() {

@@ -235,6 +235,7 @@ model Category {
   txns              Txn[]
   budgetItems       BudgetItem[]
   recurringPayments RecurringPayment[]
+  ledgerEntries     LedgerEntry[]
 
   @@unique([userId, name, type])
   @@index([userId])
@@ -366,6 +367,8 @@ model LedgerEntry {
   createdAt          DateTime        @default(now()) @map("created_at")
   user               User            @relation(fields: [userId], references: [id])
   importBatch        ImportBatch?    @relation(fields: [importBatchId], references: [id])
+  categoryId         String?         @map("category_id")
+  category           Category?       @relation(fields: [categoryId], references: [id], onDelete: SetNull)
 
   @@unique([userId, reference])
   @@index([userId, occurredAt])
@@ -398,6 +401,8 @@ model RecurringPayment {
 
   reminderDaysBefore Int                   @default(3) @map("reminder_days_before")
   notifications      PaymentNotification[]
+
+  intervalCount   Int                  @default(1) @map("interval_count")
 
   @@index([userId, status, nextDueDate])
   @@index([departmentId, status])
