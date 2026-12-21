@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import api from "./api";
 
 const getExpenseCategories = async () => {
@@ -6,10 +6,7 @@ const getExpenseCategories = async () => {
   const categories = data.categoryTrend?.categories || [];
 
   return categories
-    .filter(
-      ({ key }) =>
-        key && key !== "uncategorized" && key !== "__other",
-    )
+    .filter(({ key }) => key && key !== "uncategorized" && key !== "__other")
     .map(({ key, name }) => ({ id: key, name }))
     .sort((a, b) => a.name.localeCompare(b.name));
 };
@@ -21,8 +18,6 @@ export function useExpenseCategories() {
     staleTime: 5 * 60 * 1000,
   });
 }
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import api from "./api";
 
 // ---------- requests ----------
 

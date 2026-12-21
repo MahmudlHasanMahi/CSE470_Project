@@ -233,38 +233,6 @@ async function main() {
     });
     users.set(person.key, user);
 
-  const rafi = await prisma.user.upsert({
-    where: { email: 'rafi@example.com' },
-    update: { name: 'Rafi Ahmed', roleId: employeeRole.id },
-    create: {
-      name: 'Rafi Ahmed',
-      email: 'rafi@example.com',
-      roleId: employeeRole.id,
-    },
-  });
-
-  const nadia = await prisma.user.upsert({
-    where: { email: 'nadia@example.com' },
-    update: { name: 'Nadia Rahman', roleId: employeeRole.id },
-    create: {
-      name: 'Nadia Rahman',
-      email: 'nadia@example.com',
-      roleId: employeeRole.id,
-    },
-  });
-
-  const michael = await prisma.user.upsert({
-    where: { email: 'michael@example.com' },
-    update: { name: 'Michael Chen', roleId: employeeRole.id },
-    create: {
-      name: 'Michael Chen',
-      email: 'michael@example.com',
-      roleId: employeeRole.id,
-    },
-  });
-
-  const demoUsers = [manager, employee, rafi, nadia, michael];
-  for (const user of demoUsers) {
     await prisma.passwordCredential.upsert({
       where: { userId: user.id },
       update: { passwordHash },
@@ -285,13 +253,6 @@ async function main() {
     departments.set(dept.name, department);
   }
 
-  await prisma.user.update({
-    where: { id: employee.id },
-    data: { departmentId: department.id },
-  });
-  for (const user of [rafi, nadia, michael]) {
-    await prisma.user.update({
-      where: { id: user.id },
   // Attach every person to their department.
   for (const person of PEOPLE) {
     if (!person.dept) continue;
@@ -332,36 +293,13 @@ async function main() {
     personalWallets.set(person.key, wallet);
   }
 
-  async function personalWallet(user, name, balance) {
-    return prisma.wallet.upsert({
-      where: { userId: user.id },
-      update: {
-        name,
-        balance,
-        currency: 'BDT',
-        status: 'active',
-      },
-      create: {
-        name,
-        type: 'Personal',
-        userId: user.id,
-        balance,
-        currency: 'BDT',
-      },
-    });
-  }
-
-  const rafiWallet = await personalWallet(rafi, "Rafi's Personal Wallet", 8000);
-  const nadiaWallet = await personalWallet(
-    nadia,
-    "Nadia's Personal Wallet",
-    12000,
-  );
-  const michaelWallet = await personalWallet(
-    michael,
-    "Michael's Personal Wallet",
-    6000,
-  );
+  // Convenience aliases used by the demo financial data below.
+  const manager = users.get('john');
+  const employee = users.get('sarah');
+  const rafi = users.get('rafi');
+  const nadia = users.get('nadia');
+  const michael = users.get('michael');
+  const employeeWallet = personalWallets.get('sarah');
 
   const categorySeeds = [
     { name: 'Food', color: '#7743DB' },
@@ -391,25 +329,6 @@ async function main() {
     });
   }
 
-  // 5. Department wallet memberships
-  const memberships = [
-    {
-      walletId: departmentWallet.id,
-      userId: manager.id,
-      canSpend: true,
-      perTransactionLimit: 50000,
-      dailyLimit: 100000,
-      monthlyLimit: 500000,
-    },
-    {
-      walletId: departmentWallet.id,
-      userId: employee.id,
-      canSpend: true,
-      perTransactionLimit: 10000,
-      dailyLimit: 20000,
-      monthlyLimit: 100000,
-    },
-  ];
   // 5. Department wallets
   const deptWallets = new Map();
 
@@ -441,6 +360,9 @@ async function main() {
         });
     deptWallets.set(dept.name, wallet);
   }
+
+  const department = departments.get('Engineering');
+  const departmentWallet = deptWallets.get('Engineering');
 
   // 6. Department wallet memberships
   for (const dept of DEPARTMENTS) {
@@ -490,8 +412,6 @@ async function main() {
   }
 
   // 7. Transaction helper (one object, so the order of values cannot be mixed up)
-  const daysAgo = (days) => new Date(Date.now() - days * 24 * 60 * 60 * 1000);
-
   function transaction({
     reference,
     type,
@@ -519,6 +439,9 @@ async function main() {
       createdBy,
       occurredAt: occurredAt || daysAgo(days),
     };
+  }
+
+  // Personal external accounts, created for every person with a personal wallet.
   for (let index = 0; index < PEOPLE.length; index += 1) {
     const person = PEOPLE[index];
     const wallet = personalWallets.get(person.key);
@@ -1296,22 +1219,16 @@ async function main() {
   console.log('--------------------------------');
   console.log('Database seeded successfully!');
   console.log('--------------------------------');
-  console.log('Manager: manager@example.com');
-  console.log('Employee: employee@example.com');
-  console.log('Password: password123');
-  console.log('Demo participants: rafi@example.com, nadia@example.com, michael@example.com');
-  console.log('Wallets:', 3 + 3);
-  console.log('External accounts: 3');
-  console.log('Transactions:', transactions.length + demoTransactions.length + 3);
-  console.log('Demo loans: 2; shared expenses: 4; IOUs:', demoIous.length);
   console.log(`Users: ${PEOPLE.length} (password: ${PASSWORD})`);
   console.log('  manager@example.com  — Engineering manager');
   console.log('  employee@example.com — Engineering employee');
   console.log('  admin@example.com    — organization admin');
+  console.log('  rafi@example.com, nadia@example.com, michael@example.com — demo participants');
   console.log(`Departments: ${DEPARTMENTS.length}`);
   console.log(`Wallets: ${personalWallets.size + deptWallets.size}`);
   console.log(`External accounts: ${externalCount}`);
-  console.log(`Transactions: ${transactions.length}`);
+  console.log(`Transactions: ${transactions.length + demoTransactions.length}`);
+  console.log('Demo loans: 2; shared expenses: 4; IOUs:', demoIous.length);
 }
 
 main()

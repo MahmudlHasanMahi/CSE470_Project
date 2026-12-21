@@ -33,8 +33,6 @@ model User {
   categories  Category[]
   budgets     Budget[]
 
-  categories               Category[]
-  budgets                  Budget[]
   financialHealthSnapshots FinancialHealthSnapshot[]
   paidSharedExpenses       SharedExpense[] @relation("SharedExpensePayer")
   creditorIouEntries       IouEntry[]       @relation("IouCreditor")
@@ -43,16 +41,13 @@ model User {
   sentIouSettlements       IouSettlement[]  @relation("IouSettlementSender")
   receivedIouSettlements   IouSettlement[]  @relation("IouSettlementReceiver")
   loans                    Loan[]
-  financialScenarios       FinancialScenario[]
   ledgerEntries            LedgerEntry[]
   importBatches            ImportBatch[]
   recurringPayments        RecurringPayment[]
+
   financialScenarios FinancialScenario[]
   savingsGoals       SavingsGoal[]
   fundAllocations    FundAllocation[]
-  ledgerEntries     LedgerEntry[]
-  importBatches     ImportBatch[]
-  recurringPayments RecurringPayment[]
 
   @@map("users")
 }
@@ -209,7 +204,6 @@ model Txn {
   amount              Decimal  @db.Decimal(14, 2)
   status              String   @default("pending")
   paymentMethod       String   @default("WALLET") @map("payment_method")
-  paymentMethod       String   @default("WALLET") @map("payment_method") // "CASH" | "WALLET" | "BANK_TRANSFER" | "CARD" | "BKASH" | "MOBILE_BANKING"
   sourceWalletId      String?  @map("source_wallet_id")
   destinationWalletId String?  @map("destination_wallet_id")
   externalAccountId   String?  @map("external_account_id")
@@ -231,10 +225,8 @@ model Txn {
   creator           User             @relation("TxnCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
   loanPayments      LoanPayment[]
   iouSettlement     IouSettlement?
-  sourceWallet        Wallet?          @relation("TxnSource", fields: [sourceWalletId], references: [id], onDelete: Restrict)
-  destinationWallet   Wallet?          @relation("TxnDestination", fields: [destinationWalletId], references: [id], onDelete: Restrict)
-  externalAccount     ExternalAccount? @relation(fields: [externalAccountId], references: [id], onDelete: Restrict)
-  creator             User             @relation("TxnCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
+
+
   approver            User?            @relation("TxnApprover", fields: [approverId], references: [id], onDelete: SetNull)
   category            Category?        @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   recurringPayment    RecurringPayment? @relation(fields: [recurringPaymentId], references: [id], onDelete: SetNull)
@@ -262,11 +254,13 @@ model Category {
   txns        Txn[]
   budgetItems BudgetItem[]
   recurringPayments RecurringPayment[]
+  scenarioItems FinancialScenarioItem[]
 
   @@unique([userId, name, type])
   @@index([userId])
   @@map("category")
 }
+
 
 model Budget {
   id        String   @id @default(uuid())
@@ -298,52 +292,6 @@ model BudgetItem {
   @@map("budget_item")
 }
 
-model Category {
-  id        String   @id @default(uuid())
-  name      String
-  type      String   @default("expense")
-  color     String?
-  userId    String?  @map("user_id")
-  createdAt DateTime @default(now()) @map("created_at")
-
-  user        User?        @relation(fields: [userId], references: [id], onDelete: Cascade)
-  budgetItems BudgetItem[]
-  scenarioItems FinancialScenarioItem[]
-
-  @@unique([userId, name, type])
-  @@index([userId])
-  @@map("category")
-}
-
-model Budget {
-  id        String   @id @default(uuid())
-  userId    String   @map("user_id")
-  month     String
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
-
-  user  User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  items BudgetItem[]
-
-  @@unique([userId, month])
-  @@map("budget")
-}
-
-model BudgetItem {
-  id               String   @id @default(uuid())
-  budgetId         String   @map("budget_id")
-  categoryId       String   @map("category_id")
-  limitAmount      Decimal  @map("limit_amount") @db.Decimal(14, 2)
-  warningThreshold Int      @default(80) @map("warning_threshold")
-  createdAt        DateTime @default(now()) @map("created_at")
-  updatedAt        DateTime @updatedAt @map("updated_at")
-
-  budget   Budget   @relation(fields: [budgetId], references: [id], onDelete: Cascade)
-  category Category @relation(fields: [categoryId], references: [id], onDelete: Restrict)
-
-  @@unique([budgetId, categoryId])
-  @@map("budget_item")
-}
 
 model FinancialScenario {
   id          String   @id @default(uuid())
@@ -543,6 +491,7 @@ model LoanDocument {
   @@map("loan_document")
 // Savings goals only earmark money ("virtual" allocations). They never move
 // wallet balances. Allocated total = sum of the goal's allocation rows.
+}
 model SavingsGoal {
   id           String    @id @default(uuid())
   userId       String    @map("user_id")

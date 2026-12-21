@@ -20,12 +20,6 @@ import { TransactionsModule } from './transactions/transactions.module';
 import { CategoriesModule } from './categories/categories.module';
 import { BudgetsModule } from './budgets/budgets.module';
 import { SavingsGoalsModule } from './savings-goals/savings-goals.module';
-
-import { FinancialHealthModule } from './financial-health/financial-health.module';
-import { FinancialScenariosModule } from './financial-scenarios/financial-scenarios.module';
-
-import { LedgerModule } from './ledger/ledger.module';
-import { RecurringPaymentsModule } from './recurring-payments/recurring-payment.module';
 import { ReportsModule } from './reports/reports.module';
 
 @Module({
@@ -45,8 +39,6 @@ import { ReportsModule } from './reports/reports.module';
 
     LedgerModule,
     RecurringPaymentsModule,
-    FinancialHealthModule,
-    FinancialScenariosModule,
     LoansModule,
     DebtPlanningModule,
     SharedExpensesModule,
