@@ -63,44 +63,14 @@ const UNCATEGORIZED_COLOR = "#9e9e9e";
 
 const summarizeCategories = (categories) => {
   const expenses = categories.filter((category) => category.amount > 0);
-  const totalExpenses = expenses.reduce((sum, category) => sum + category.amount, 0);
   const named = expenses
     .filter((category) => category.key !== UNCATEGORIZED_KEY)
     .sort((a, b) => b.amount - a.amount);
-  const top = named.slice(0, 5);
-  const remainder = named.slice(5);
   const uncategorized = expenses.find(
     (category) => category.key === UNCATEGORIZED_KEY,
   );
-  const otherAmount = remainder.reduce(
-    (sum, category) => sum + category.amount,
-    0,
-  );
-  const otherPrevious = remainder.reduce(
-    (sum, category) => sum + category.previousAmount,
-    0,
-  );
-  const otherChange = otherAmount - otherPrevious;
-
   return [
-    ...top,
-    ...(otherAmount > 0
-      ? [
-          {
-            key: "__other",
-            categoryId: null,
-            name: "Other",
-            color: null,
-            amount: otherAmount,
-            previousAmount: otherPrevious,
-            change: otherChange,
-            changePercent:
-              otherPrevious > 0 ? (otherChange / otherPrevious) * 100 : null,
-            shareOfExpenses:
-              totalExpenses > 0 ? (otherAmount / totalExpenses) * 100 : 0,
-          },
-        ]
-      : []),
+    ...named,
     ...(uncategorized
       ? [{ ...uncategorized, color: UNCATEGORIZED_COLOR }]
       : []),
