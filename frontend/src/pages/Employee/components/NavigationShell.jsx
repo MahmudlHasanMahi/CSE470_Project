@@ -58,6 +58,7 @@ import { useLogout } from "../../../api/auth.api.js";
 
 import { useUnreadPaymentCount } from "../../../api/payment-notifications.api.js";
 import { useSupportUnread } from "../../../api/support.api.js";
+import { useUnreadIouSettlementNotificationCount } from "../../../api/shared-expenses.api.js";
 
 export const NAV_GROUPS = [
   {
@@ -303,6 +304,8 @@ export function NavigationShell({
   const location = useLocation();
   const logout = useLogout();
   const { data: paymentAlertCount = 0 } = useUnreadPaymentCount();
+  const { data: iouNotificationCount = 0 } =
+    useUnreadIouSettlementNotificationCount();
 
   const { data: supportUnread } = useSupportUnread();
 
@@ -368,7 +371,12 @@ export function NavigationShell({
   const sidebarProps = {
     activeTab,
     role: realRole,
-    badges: { ...badges, paymentAlerts: paymentAlertCount, support: supportUnread?.count ?? 0 },
+    badges: {
+      ...badges,
+      notifications: (badges?.notifications ?? 0) + iouNotificationCount,
+      paymentAlerts: paymentAlertCount,
+      support: supportUnread?.count ?? 0,
+    },
   };
 
   return (
