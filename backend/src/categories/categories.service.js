@@ -13,6 +13,7 @@ const DEFAULT_CATEGORIES = [
   { name: 'Transport', type: 'expense', color: '#9D6FE8' },
   { name: 'Shopping', type: 'expense', color: '#C3ACD0' },
   { name: 'Bills', type: 'expense', color: '#E07A5F' },
+  { name: 'Payroll', type: 'expense', color: '#3D9970' },
   { name: 'Health', type: 'expense', color: '#3D9970' },
   { name: 'Entertainment', type: 'expense', color: '#F2A65A' },
   { name: 'Other', type: 'expense', color: '#6B6080' },
@@ -49,15 +50,22 @@ export class CategoriesService {
   }
 
   async ensureDefaults() {
-    const count = await this.prisma.category.count({
+    const existing = await this.prisma.category.findMany({
       where: { userId: null },
+      select: { name: true, type: true },
     });
-    if (count > 0) return;
-
-    await this.prisma.category.createMany({
-      data: DEFAULT_CATEGORIES.map((c) => ({ ...c, userId: null })),
-      skipDuplicates: true,
-    });
+    const existingKeys = new Set(
+      existing.map((category) => `${category.type}:${category.name.toLowerCase()}`),
+    );
+    const missing = DEFAULT_CATEGORIES.filter(
+      (category) =>
+        !existingKeys.has(`${category.type}:${category.name.toLowerCase()}`),
+    );
+    if (missing.length) {
+      await this.prisma.category.createMany({
+        data: missing.map((category) => ({ ...category, userId: null })),
+      });
+    }
   }
 
   async listForUser(userId, type) {

@@ -57,6 +57,10 @@ import { formatDateKey } from "../../../utils/finance.js";
 import TreasuryHero from "../../../components/TreasuryHero.jsx";
 import ProgressList from "../../../components/ProgressList.jsx";
 
+import DueAlertsSummary from "../components/DueAlertsSummary.jsx";
+
+// Fixed personal allowance figures shown to the employee role
+const EMPLOYEE = { spent: 112000, cap: 150000, remaining: 38000 };
 // Every number on this page comes from the API (wallets, my spending analytics,
 // my monthly budget, my income/expense entries and the cash-flow forecast).
 
@@ -218,12 +222,16 @@ function KpiGrid({ d, onNavigate }) {
       sx={{
         display: "grid",
         gap: 2,
-        gridTemplateColumns: { xs: "1fr 1fr", sm: "repeat(4, 1fr)" },
+        gridTemplateColumns: {
+          xs: "repeat(2, minmax(0, 1fr))",
+          md: "repeat(3, minmax(0, 1fr))",
+        },
       }}
     >
       {cards.map((c) => (
         <StatCard key={c.label} {...c} />
       ))}
+      <DueAlertsSummary />
     </Box>
   );
 }
