@@ -23,6 +23,12 @@ export default function SupportPage() {
   // Employees only have their own tickets, admins only have an inbox, managers have both
   const view = isAdmin ? "inbox" : isEmployee ? "mine" : tab;
   const { data: tickets = [], isLoading } = useSupportTickets(view, "", Boolean(me));
+  const { data: teamInbox = [] } = useSupportTickets(
+    "inbox",
+    "",
+    Boolean(me) && !isEmployee,
+  );
+  const unreadTeamTicketCount = teamInbox.filter((ticket) => ticket.staffUnread).length;
   const showDetail = composing || Boolean(selectedId);
 
   const open = (id) => {
@@ -86,7 +92,14 @@ export default function SupportPage() {
           {!isAdmin && !isEmployee && (
             <Tabs value={tab} onChange={changeTab} variant="fullWidth">
               <Tab value="mine" label="My tickets" />
-              <Tab value="inbox" label="Team inbox" />
+              <Tab
+                value="inbox"
+                label={
+                  <Badge badgeContent={unreadTeamTicketCount} color="error" max={99}>
+                    <Box component="span" sx={{ mr: 1.5 }}>Team inbox</Box>
+                  </Badge>
+                }
+              />
             </Tabs>
           )}
 
