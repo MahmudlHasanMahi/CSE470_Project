@@ -233,7 +233,7 @@ describe('RecurringPaymentsService.processDue', () => {
         }),
       },
       wallet: {
-        findUnique: jest
+        findFirst: jest
           .fn()
           .mockResolvedValue({ id: 'employee-wallet', status: 'active' }),
         updateMany: walletUpdateMany,
@@ -276,6 +276,15 @@ describe('RecurringPaymentsService.processDue', () => {
     expect(walletUpdate).toHaveBeenCalledWith({
       where: { id: 'employee-wallet' },
       data: { balance: { increment: recurringPayment.amount } },
+    });
+    expect(transactionClient.wallet.findFirst).toHaveBeenCalledWith({
+      where: {
+        userId: 'employee-1',
+        type: 'Personal',
+        departmentId: null,
+        status: 'active',
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
     expect(txnCreate).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -320,7 +329,7 @@ describe('RecurringPaymentsService.processDue', () => {
         create: txnCreate,
       },
       wallet: {
-        findUnique: jest.fn().mockResolvedValue({
+        findFirst: jest.fn().mockResolvedValue({
           id: 'personal-wallet',
           status: 'active',
         }),
@@ -363,6 +372,15 @@ describe('RecurringPaymentsService.processDue', () => {
         balance: { gte: 150 },
       },
       data: { balance: { decrement: 150 } },
+    });
+    expect(tx.wallet.findFirst).toHaveBeenCalledWith({
+      where: {
+        userId: 'employee-1',
+        type: 'Personal',
+        departmentId: null,
+        status: 'active',
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
     expect(txnCreate).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -410,7 +428,7 @@ describe('RecurringPaymentsService.processDue', () => {
         create: txnCreate,
       },
       wallet: {
-        findUnique: jest.fn().mockResolvedValue({
+        findFirst: jest.fn().mockResolvedValue({
           id: 'personal-wallet',
           status: 'active',
         }),
