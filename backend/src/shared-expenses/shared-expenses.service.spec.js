@@ -35,6 +35,9 @@ function createService() {
         }),
       ),
     },
+    iouSettlementNotification: {
+      create: jest.fn().mockResolvedValue({ id: 'notification-1' }),
+    },
     wallet: {
       findFirst: jest.fn(({ where }) =>
         Promise.resolve(
@@ -51,14 +54,23 @@ function createService() {
       create: jest.fn().mockResolvedValue({ id: 'txn-1' }),
     },
   };
+  const iouSettlementNotification = {
+    findMany: jest.fn().mockResolvedValue([]),
+    count: jest.fn().mockResolvedValue(0),
+    findFirst: jest.fn().mockResolvedValue({ id: 'notification-1' }),
+    update: jest.fn().mockResolvedValue({ id: 'notification-1', isRead: true }),
+    updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+  };
   const prisma = {
     $transaction: jest.fn((callback) => callback(tx)),
+    iouSettlementNotification,
   };
   const transactionsService = {
     findLimitViolations: jest.fn().mockResolvedValue([]),
   };
   return {
     service: new SharedExpensesService(prisma, transactionsService),
+    iouSettlementNotification,
     tx,
   };
 }
@@ -138,6 +150,67 @@ describe('shared-expenses settlement service', () => {
       sourceWalletId: 'debtor-wallet',
       destinationWalletId: 'creditor-wallet',
       createdBy: 'debtor',
+    });
+    expect(tx.iouSettlementNotification.create).toHaveBeenCalledWith({
+      data: { userId: 'creditor', settlementId: 'settlement-1' },
+    });
+  });
+
+  test('manual settlements do not create wallet payment notifications', async () => {
+    const { service, tx } = createService();
+
+    await service.settleBalance('debtor', 'creditor', {
+      method: 'manual',
+      amount: '30.00',
+      walletId: 'debtor-wallet',
+    });
+
+    expect(tx.iouSettlementNotification.create).not.toHaveBeenCalled();
+  });
+
+  test("lists only the current user's IOU notifications", async () => {
+    const { service, iouSettlementNotification } = createService();
+
+    await service.listSettlementNotifications('recipient');
+
+    expect(iouSettlementNotification.findMany).toHaveBeenCalledWith({
+      where: { userId: 'recipient' },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+      include: {
+        settlement: {
+          select: {
+            amount: true,
+            fromUser: { select: { name: true } },
+          },
+        },
+      },
+    });
+  });
+
+  test("counts and marks only the current user's unread IOU notifications", async () => {
+    const { service, iouSettlementNotification } = createService();
+
+    await service.settlementNotificationUnreadCount('recipient');
+    await service.markSettlementNotificationRead(
+      'recipient',
+      'notification-1',
+    );
+    await service.markAllSettlementNotificationsRead('recipient');
+
+    expect(iouSettlementNotification.count).toHaveBeenCalledWith({
+      where: { userId: 'recipient', isRead: false },
+    });
+    expect(iouSettlementNotification.findFirst).toHaveBeenCalledWith({
+      where: { id: 'notification-1', userId: 'recipient' },
+    });
+    expect(iouSettlementNotification.update).toHaveBeenCalledWith({
+      where: { id: 'notification-1' },
+      data: { isRead: true },
+    });
+    expect(iouSettlementNotification.updateMany).toHaveBeenCalledWith({
+      where: { userId: 'recipient', isRead: false },
+      data: { isRead: true },
     });
   });
 });

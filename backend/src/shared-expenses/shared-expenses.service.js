@@ -532,6 +532,11 @@ export class SharedExpensesService {
             },
             include: { txn: { select: { id: true, reference: true } } },
           });
+          if (body.method === 'wallet') {
+            await tx.iouSettlementNotification.create({
+              data: { userId: toUserId, settlementId: settlement.id },
+            });
+          }
           return {
             ...settlement,
             amount: money(settlement.amount),
@@ -546,6 +551,48 @@ export class SharedExpensesService {
         );
       throw error;
     }
+  }
+
+  listSettlementNotifications(userId) {
+    return this.prisma.iouSettlementNotification.findMany({
+      where: { userId },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+      include: {
+        settlement: {
+          select: {
+            amount: true,
+            fromUser: { select: { name: true } },
+          },
+        },
+      },
+    });
+  }
+
+  async settlementNotificationUnreadCount(userId) {
+    const count = await this.prisma.iouSettlementNotification.count({
+      where: { userId, isRead: false },
+    });
+    return { count };
+  }
+
+  async markSettlementNotificationRead(userId, notificationId) {
+    const notification = await this.prisma.iouSettlementNotification.findFirst({
+      where: { id: notificationId, userId },
+    });
+    if (!notification) throw new NotFoundException('Notification not found');
+    return this.prisma.iouSettlementNotification.update({
+      where: { id: notificationId },
+      data: { isRead: true },
+    });
+  }
+
+  async markAllSettlementNotificationsRead(userId) {
+    const result = await this.prisma.iouSettlementNotification.updateMany({
+      where: { userId, isRead: false },
+      data: { isRead: true },
+    });
+    return { updated: result.count };
   }
 
   presentExpense(expense, shares = null) {
