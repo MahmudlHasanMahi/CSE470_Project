@@ -10,6 +10,7 @@ const MAX_FILE = 5 * 1024 * 1024;
 export default function NewTicketForm({ onCreated, onCancel }) {
   const [form, setForm] = useState(EMPTY);
   const [file, setFile] = useState(null);
+  const [validationError, setValidationError] = useState("");
   const create = useCreateTicket();
 
   const showTxn = TXN_CATEGORIES.includes(form.category);
@@ -17,15 +18,28 @@ export default function NewTicketForm({ onCreated, onCancel }) {
   const isDispute = form.category === "TRANSACTION_DISPUTE";
   const fileTooBig = Boolean(file && file.size > MAX_FILE);
   const messageLength = form.message.trim().length;
-  const canSend =
-    form.subject.trim().length >= 3 &&
-    messageLength >= 10 &&
-    (!isDispute || form.txnReference) &&
-    !fileTooBig;
 
-  const set = (key) => (event) => setForm((current) => ({ ...current, [key]: event.target.value }));
+  const set = (key) => (event) => {
+    setForm((current) => ({ ...current, [key]: event.target.value }));
+    setValidationError("");
+  };
 
   const submit = () => {
+    if (form.subject.trim().length < 3) {
+      setValidationError("Topic must be at least 3 characters.");
+      return;
+    }
+    if (messageLength < 10) {
+      setValidationError("Describe the issue using at least 10 non-space characters.");
+      return;
+    }
+    if (isDispute && !form.txnReference) {
+      setValidationError("Choose the transaction you are disputing.");
+      return;
+    }
+    if (fileTooBig) return;
+    setValidationError("");
+
     const body = new FormData();
     body.append("subject", form.subject);
     body.append("category", form.category);
@@ -36,6 +50,7 @@ export default function NewTicketForm({ onCreated, onCancel }) {
       onSuccess: (ticket) => {
         setForm(EMPTY);
         setFile(null);
+        setValidationError("");
         onCreated(ticket.id);
       },
     });
@@ -107,7 +122,10 @@ export default function NewTicketForm({ onCreated, onCancel }) {
               hidden
               type="file"
               accept="image/png,image/jpeg,application/pdf"
-              onChange={(event) => setFile(event.target.files[0] || null)}
+              onChange={(event) => {
+                setFile(event.target.files[0] || null);
+                setValidationError("");
+              }}
             />
           </Button>
           <Typography variant="caption" color="text.secondary" sx={{ ml: 1 }}>
@@ -116,6 +134,7 @@ export default function NewTicketForm({ onCreated, onCancel }) {
           {fileTooBig && <Alert severity="error" sx={{ mt: 1 }}>That file is larger than 5 MB.</Alert>}
         </Box>
 
+        {validationError && <Alert severity="warning">{validationError}</Alert>}
         {create.isError && (
           <Alert severity="error">
             {create.error?.response?.data?.message || create.error?.message}
@@ -124,7 +143,7 @@ export default function NewTicketForm({ onCreated, onCancel }) {
 
         <Stack direction="row" spacing={1} justifyContent="flex-end">
           <Button onClick={onCancel}>Cancel</Button>
-          <Button variant="contained" onClick={submit} disabled={!canSend || create.isPending}>
+          <Button variant="contained" onClick={submit} disabled={create.isPending}>
             {create.isPending ? "Submitting…" : "Submit ticket"}
           </Button>
         </Stack>
