@@ -1,7 +1,26 @@
 import { useEffect, useState } from "react";
 import {
-  Avatar, Badge, Box, Button, Chip, Dialog, DialogContent, Divider, Drawer, IconButton, InputAdornment,
-  List, ListItemButton, ListItemIcon, ListItemText, Menu, MenuItem, Popover, TextField, Tooltip, Typography,
+  Avatar,
+  Badge,
+  Box,
+  Button,
+  Chip,
+  Dialog,
+  DialogContent,
+  Divider,
+  Drawer,
+  IconButton,
+  InputAdornment,
+  List,
+  ListItemButton,
+  ListItemIcon,
+  ListItemText,
+  Menu,
+  MenuItem,
+  Popover,
+  TextField,
+  Tooltip,
+  Typography,
 } from "@mui/material";
 import { alpha } from "@mui/material/styles";
 import { motion } from "framer-motion";
@@ -11,7 +30,6 @@ import SwapHorizRounded from "@mui/icons-material/SwapHorizRounded";
 import FactCheckRounded from "@mui/icons-material/FactCheckRounded";
 import PieChartRounded from "@mui/icons-material/PieChartRounded";
 import AutorenewRounded from "@mui/icons-material/AutorenewRounded";
-import ReceiptLongRounded from "@mui/icons-material/ReceiptLongRounded";
 import SavingsRounded from "@mui/icons-material/SavingsRounded";
 import CorporateFareRounded from "@mui/icons-material/CorporateFareRounded";
 import GroupsRounded from "@mui/icons-material/GroupsRounded";
@@ -35,15 +53,21 @@ import SupportAgentRounded from "@mui/icons-material/SupportAgentRounded";
 import { useSupportUnread } from "../../../api/support.api.js";
 
 export const NAV_GROUPS = [
-  { group: "Overview", items: [{ id: "overview", label: "Dashboard", Icon: GridViewRounded }] },
+  {
+    group: "Overview",
+    items: [{ id: "overview", label: "Dashboard", Icon: GridViewRounded }],
+  },
   {
     group: "Financial Management",
     items: [
       { id: "wallets", label: "Wallets", Icon: AccountBalanceWalletRounded },
       { id: "transactions", label: "Transactions", Icon: SwapHorizRounded },
-      { id: "approvals", label: "Approvals", Icon: FactCheckRounded, badgeKey: "approvals" },
-      { id: "ledger", label: "Ledger", Icon: ReceiptLongRounded },
-      { id: "team-ledger", label: "Team Ledger", Icon: GroupsRounded },
+      {
+        id: "approvals",
+        label: "Approvals",
+        Icon: FactCheckRounded,
+        badgeKey: "approvals",
+      },
       { id: "budgets", label: "Budgets", Icon: PieChartRounded },
       { id: "recurring", label: "Recurring Payments", Icon: AutorenewRounded },
       { id: "savings", label: "Savings Goals", Icon: SavingsRounded },
@@ -54,7 +78,11 @@ export const NAV_GROUPS = [
     items: [
       { id: "departments", label: "Departments", Icon: CorporateFareRounded },
       { id: "members", label: "Members & Employees", Icon: GroupsRounded },
-      { id: "roles", label: "Roles & Permissions", Icon: AdminPanelSettingsRounded },
+      {
+        id: "roles",
+        label: "Roles & Permissions",
+        Icon: AdminPanelSettingsRounded,
+      },
     ],
   },
   {
@@ -64,6 +92,12 @@ export const NAV_GROUPS = [
       { id: "notifications", label: "Notifications", Icon: NotificationsRounded, badgeKey: "notifications" },
       { id: "due-alerts", label: "Payment Alerts", Icon: AutorenewRounded, badgeKey: "paymentAlerts" },
       { id: "support", label: "Support", Icon: SupportAgentRounded, badgeKey: "support" },
+      {
+        id: "notifications",
+        label: "Notifications",
+        Icon: NotificationsRounded,
+        badgeKey: "notifications",
+      },
     ],
   },
   {
@@ -78,34 +112,87 @@ export const NAV_GROUPS = [
 
 const NAV_ITEMS = NAV_GROUPS.flatMap((g) => g.items);
 
-const iconBox = { border: 1, borderColor: lineColor, bgcolor: "background.paper", borderRadius: "10px" };
-const userAvatar = { width: 36, height: 36, bgcolor: "primary.main", fontSize: 13.5, fontWeight: 700 };
+const iconBox = {
+  border: 1,
+  borderColor: lineColor,
+  bgcolor: "background.paper",
+  borderRadius: "10px",
+};
+const userAvatar = {
+  width: 36,
+  height: 36,
+  bgcolor: "primary.main",
+  fontSize: 13.5,
+  fontWeight: 700,
+};
 const menuPaper = (sx) => ({ sx: { borderRadius: "12px", mt: 1, ...sx } });
 
 /* ───────── Sidebar ───────── */
-function SidebarContent({ collapsed, onToggleCollapse, activeTab, onSelectTab, role, badges, isMobile }) {
+function SidebarContent({
+  collapsed,
+  onToggleCollapse,
+  activeTab,
+  onSelectTab,
+  role,
+  badges,
+  isMobile,
+}) {
   const mini = collapsed && !isMobile; // icon-only rail
   const allowed = new Set(role.permissions);
 
   return (
-    <Box sx={{ display: "flex", flexDirection: "column", height: "100%", p: mini ? 1.5 : 2, bgcolor: "background.default" }}>
+    <Box
+      sx={{
+        display: "flex",
+        flexDirection: "column",
+        height: "100%",
+        p: mini ? 1.5 : 2,
+        bgcolor: "background.default",
+      }}
+    >
       {/* Brand */}
-      <Box sx={{ display: "flex", alignItems: "center", justifyContent: mini ? "center" : "space-between", px: mini ? 0 : 1, mb: 2, minHeight: 44 }}>
+      <Box
+        sx={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: mini ? "center" : "space-between",
+          px: mini ? 0 : 1,
+          mb: 2,
+          minHeight: 44,
+        }}
+      >
         {!mini && (
           <Box sx={{ display: "flex", alignItems: "baseline", gap: 1 }}>
-            <Typography sx={{ fontFamily: '"Grand Hotel", cursive', fontSize: 33, lineHeight: 1, color: "primary.main" }}>
+            <Typography
+              sx={{
+                fontFamily: '"Grand Hotel", cursive',
+                fontSize: 33,
+                lineHeight: 1,
+                color: "primary.main",
+              }}
+            >
               EkPocket
             </Typography>
             <Chip
               size="small"
               label="Enterprise"
-              sx={{ height: 20, fontSize: 10.5, fontWeight: 600, bgcolor: (t) => alpha(t.palette.primary.main, 0.1), color: "primary.main" }}
+              sx={{
+                height: 20,
+                fontSize: 10.5,
+                fontWeight: 600,
+                bgcolor: (t) => alpha(t.palette.primary.main, 0.1),
+                color: "primary.main",
+              }}
             />
           </Box>
         )}
         {!isMobile && (
           <IconButton size="small" onClick={onToggleCollapse} sx={iconBox}>
-            {collapsed ? <ChevronRightRounded fontSize="small" /> : <ChevronLeftRounded fontSize="small" />}
+            {collapsed ? (
+              <ChevronRightRounded fontSize="small" />
+            ) : (
+              <ChevronLeftRounded fontSize="small" />
+            )}
           </IconButton>
         )}
       </Box>
@@ -113,12 +200,25 @@ function SidebarContent({ collapsed, onToggleCollapse, activeTab, onSelectTab, r
       {/* Sections */}
       <Box sx={{ flex: 1, overflowY: "auto", pr: 0.25 }}>
         {NAV_GROUPS.map(({ group, items }) => {
-          const visible = items.filter((i) => i.id === "logout" || allowed.has(i.id));
+          const visible = items.filter(
+            (i) => i.id === "logout" || allowed.has(i.id),
+          );
           if (!visible.length) return null;
           return (
             <Box key={group} sx={{ mb: 2 }}>
               {!mini && (
-                <Typography variant="overline" sx={{ px: 1.5, mb: 0.5, display: "block", fontSize: 10.5, fontWeight: 700, letterSpacing: "0.08em", color: "text.secondary" }}>
+                <Typography
+                  variant="overline"
+                  sx={{
+                    px: 1.5,
+                    mb: 0.5,
+                    display: "block",
+                    fontSize: 10.5,
+                    fontWeight: 700,
+                    letterSpacing: "0.08em",
+                    color: "text.secondary",
+                  }}
+                >
                   {group}
                 </Typography>
               )}
@@ -139,21 +239,34 @@ function SidebarContent({ collapsed, onToggleCollapse, activeTab, onSelectTab, r
                         px: mini ? 1.25 : 1.5,
                         justifyContent: mini ? "center" : "flex-start",
                         position: "relative",
-                        color: active ? "#fff" : id === "logout" ? "error.main" : "text.primary",
-                        "&:hover": { bgcolor: active ? "transparent" : (t) => alpha(t.palette.primary.main, 0.08) },
+                        color: active
+                          ? "#fff"
+                          : id === "logout"
+                            ? "error.main"
+                            : "text.primary",
+                        "&:hover": {
+                          bgcolor: active
+                            ? "transparent"
+                            : (t) => alpha(t.palette.primary.main, 0.08),
+                        },
                       }}
                     >
                       {active && (
                         <Box
                           component={motion.div}
                           layoutId="ekpocket-nav-pill"
-                          transition={{ type: "spring", stiffness: 420, damping: 34 }}
+                          transition={{
+                            type: "spring",
+                            stiffness: 420,
+                            damping: 34,
+                          }}
                           sx={{
                             position: "absolute",
                             inset: 0,
                             bgcolor: "primary.main",
                             borderRadius: "12px",
-                            boxShadow: (t) => `0 6px 16px ${alpha(t.palette.primary.main, 0.32)}`,
+                            boxShadow: (t) =>
+                              `0 6px 16px ${alpha(t.palette.primary.main, 0.32)}`,
                           }}
                         />
                       )}
@@ -161,22 +274,41 @@ function SidebarContent({ collapsed, onToggleCollapse, activeTab, onSelectTab, r
                         sx={{
                           minWidth: mini ? "auto" : 34,
                           position: "relative",
-                          color: active ? "#fff" : id === "logout" ? "error.main" : "text.secondary",
+                          color: active
+                            ? "#fff"
+                            : id === "logout"
+                              ? "error.main"
+                              : "text.secondary",
                         }}
                       >
-                        {count > 0 ? <Badge badgeContent={count} color={active ? "default" : "primary"}>{icon}</Badge> : icon}
+                        {count > 0 ? (
+                          <Badge
+                            badgeContent={count}
+                            color={active ? "default" : "primary"}
+                          >
+                            {icon}
+                          </Badge>
+                        ) : (
+                          icon
+                        )}
                       </ListItemIcon>
                       {!mini && (
                         <ListItemText
                           primary={label}
-                          primaryTypographyProps={{ fontSize: 13.75, fontWeight: active ? 600 : 500, noWrap: true }}
+                          primaryTypographyProps={{
+                            fontSize: 13.75,
+                            fontWeight: active ? 600 : 500,
+                            noWrap: true,
+                          }}
                           sx={{ position: "relative" }}
                         />
                       )}
                     </ListItemButton>
                   );
                   return mini ? (
-                    <Tooltip key={id} title={label} placement="right">{button}</Tooltip>
+                    <Tooltip key={id} title={label} placement="right">
+                      {button}
+                    </Tooltip>
                   ) : (
                     button
                   );
@@ -208,8 +340,12 @@ function SidebarContent({ collapsed, onToggleCollapse, activeTab, onSelectTab, r
         <Avatar sx={userAvatar}>{role.user.avatar}</Avatar>
         {!mini && (
           <Box sx={{ minWidth: 0, flex: 1 }}>
-            <Typography variant="body2" fontWeight={600} noWrap>{role.user.name}</Typography>
-            <Caption block noWrap>{role.user.department} · {role.badge}</Caption>
+            <Typography variant="body2" fontWeight={600} noWrap>
+              {role.user.name}
+            </Typography>
+            <Caption block noWrap>
+              {role.user.department} · {role.badge}
+            </Caption>
           </Box>
         )}
       </Box>
@@ -218,7 +354,15 @@ function SidebarContent({ collapsed, onToggleCollapse, activeTab, onSelectTab, r
 }
 
 /* ───────── Top-bar popups ───────── */
-function NotificationsPopover({ anchor, onClose, notifications, role, onMarkAllRead, onMarkRead, onSelectTab }) {
+function NotificationsPopover({
+  anchor,
+  onClose,
+  notifications,
+  role,
+  onMarkAllRead,
+  onMarkRead,
+  onSelectTab,
+}) {
   const unread = notifications.filter((n) => n.unread).length;
   const go = (tab) => {
     onClose();
@@ -232,11 +376,28 @@ function NotificationsPopover({ anchor, onClose, notifications, role, onMarkAllR
       onClose={onClose}
       anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
       transformOrigin={{ vertical: "top", horizontal: "right" }}
-      PaperProps={menuPaper({ width: 370, maxWidth: "92vw", bgcolor: "background.paper", border: 1, borderColor: lineColor })}
+      PaperProps={menuPaper({
+        width: 370,
+        maxWidth: "92vw",
+        bgcolor: "background.paper",
+        border: 1,
+        borderColor: lineColor,
+      })}
     >
-      <Box sx={{ p: 2, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <Typography variant="subtitle2" fontWeight={700}>Notifications ({unread} unread)</Typography>
-        <Button size="small" onClick={onMarkAllRead}>Mark all read</Button>
+      <Box
+        sx={{
+          p: 2,
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+        }}
+      >
+        <Typography variant="subtitle2" fontWeight={700}>
+          Notifications ({unread} unread)
+        </Typography>
+        <Button size="small" onClick={onMarkAllRead}>
+          Mark all read
+        </Button>
       </Box>
       <Divider />
       <List disablePadding sx={{ maxHeight: 340, overflowY: "auto" }}>
@@ -246,30 +407,45 @@ function NotificationsPopover({ anchor, onClose, notifications, role, onMarkAllR
             onClick={() => {
               onMarkRead(n.id);
               onClose();
-              if (n.targetTab && role.permissions.includes(n.targetTab)) onSelectTab(n.targetTab);
+              if (n.targetTab && role.permissions.includes(n.targetTab))
+                onSelectTab(n.targetTab);
             }}
             sx={{
               alignItems: "flex-start",
               py: 1.5,
               px: 2,
-              bgcolor: n.unread ? (t) => alpha(t.palette.primary.main, 0.05) : "transparent",
+              bgcolor: n.unread
+                ? (t) => alpha(t.palette.primary.main, 0.05)
+                : "transparent",
               borderBottom: 1,
               borderColor: lineColor,
             }}
           >
             <Box sx={{ flex: 1 }}>
-              <Box sx={{ display: "flex", justifyContent: "space-between", gap: 1 }}>
-                <Typography variant="body2" fontWeight={n.unread ? 700 : 500}>{n.title}</Typography>
+              <Box
+                sx={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  gap: 1,
+                }}
+              >
+                <Typography variant="body2" fontWeight={n.unread ? 700 : 500}>
+                  {n.title}
+                </Typography>
                 <Caption sx={{ flexShrink: 0 }}>{n.time}</Caption>
               </Box>
-              <Caption block sx={{ mt: 0.4 }}>{n.body}</Caption>
+              <Caption block sx={{ mt: 0.4 }}>
+                {n.body}
+              </Caption>
             </Box>
           </ListItemButton>
         ))}
       </List>
       {role.permissions.includes("notifications") && (
         <Box sx={{ p: 1.25, textAlign: "center" }}>
-          <Button size="small" fullWidth onClick={() => go("notifications")}>Open Notification Center</Button>
+          <Button size="small" fullWidth onClick={() => go("notifications")}>
+            Open Notification Center
+          </Button>
         </Box>
       )}
     </Popover>
@@ -288,21 +464,32 @@ function ProfileMenu({ anchor, onClose, user, onSelectTab }) {
   };
 
   return (
-    <Menu anchorEl={anchor} open={Boolean(anchor)} onClose={onClose} PaperProps={menuPaper({ width: 240 })}>
+    <Menu
+      anchorEl={anchor}
+      open={Boolean(anchor)}
+      onClose={onClose}
+      PaperProps={menuPaper({ width: 240 })}
+    >
       <Box sx={{ px: 2, py: 1.25 }}>
-        <Typography variant="body2" fontWeight={700}>{user.name}</Typography>
+        <Typography variant="body2" fontWeight={700}>
+          {user.name}
+        </Typography>
         <Caption>{user.email}</Caption>
       </Box>
       <Divider />
       {entries.map(({ tab, label, Icon }) => (
         <MenuItem key={label} onClick={() => go(tab)}>
-          <ListItemIcon><Icon fontSize="small" /></ListItemIcon>
+          <ListItemIcon>
+            <Icon fontSize="small" />
+          </ListItemIcon>
           {label}
         </MenuItem>
       ))}
       <Divider />
       <MenuItem sx={{ color: "error.main" }} onClick={() => go("logout")}>
-        <ListItemIcon sx={{ color: "error.main" }}><LogoutRounded fontSize="small" /></ListItemIcon>
+        <ListItemIcon sx={{ color: "error.main" }}>
+          <LogoutRounded fontSize="small" />
+        </ListItemIcon>
         Logout
       </MenuItem>
     </Menu>
@@ -317,15 +504,30 @@ function QuickSearch({ open, onClose, role, searchData, onSelectTab }) {
   const results = !q
     ? []
     : [
-        ...NAV_ITEMS.filter((i) => role.permissions.includes(i.id) && has(i.label)).map((i) => ({
-          type: "Page", title: i.label, meta: "Navigate to section", tab: i.id,
+        ...NAV_ITEMS.filter(
+          (i) => role.permissions.includes(i.id) && has(i.label),
+        ).map((i) => ({
+          type: "Page",
+          title: i.label,
+          meta: "Navigate to section",
+          tab: i.id,
         })),
-        ...searchData.wallets.filter((w) => has(w.name, w.department)).map((w) => ({
-          type: "Wallet", title: w.name, meta: `${w.department} · Balance ${money(w.balance)}`, tab: "wallets",
-        })),
-        ...searchData.transactions.filter((t) => has(t.desc, t.id)).map((t) => ({
-          type: "Transaction", title: `${t.id} — ${t.desc}`, meta: `${t.wallet} · ${money(Math.abs(t.amount))}`, tab: "transactions",
-        })),
+        ...searchData.wallets
+          .filter((w) => has(w.name, w.department))
+          .map((w) => ({
+            type: "Wallet",
+            title: w.name,
+            meta: `${w.department} · Balance ${money(w.balance)}`,
+            tab: "wallets",
+          })),
+        ...searchData.transactions
+          .filter((t) => has(t.desc, t.id))
+          .map((t) => ({
+            type: "Transaction",
+            title: `${t.id} — ${t.desc}`,
+            meta: `${t.wallet} · ${money(Math.abs(t.amount))}`,
+            tab: "transactions",
+          })),
       ].slice(0, 8);
 
   return (
@@ -334,7 +536,14 @@ function QuickSearch({ open, onClose, role, searchData, onSelectTab }) {
       onClose={onClose}
       maxWidth="sm"
       fullWidth
-      PaperProps={{ sx: { borderRadius: "12px", bgcolor: "background.default", border: 1, borderColor: lineColor } }}
+      PaperProps={{
+        sx: {
+          borderRadius: "12px",
+          bgcolor: "background.default",
+          border: 1,
+          borderColor: lineColor,
+        },
+      }}
     >
       <DialogContent sx={{ p: 2 }}>
         <TextField
@@ -343,12 +552,20 @@ function QuickSearch({ open, onClose, role, searchData, onSelectTab }) {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search wallets, transactions, approvals, or jump to a page..."
-          InputProps={{ startAdornment: <InputAdornment position="start"><SearchRounded color="primary" /></InputAdornment> }}
+          InputProps={{
+            startAdornment: (
+              <InputAdornment position="start">
+                <SearchRounded color="primary" />
+              </InputAdornment>
+            ),
+          }}
         />
         <List sx={{ mt: 1 }}>
           {results.length === 0 ? (
             <Caption block sx={{ px: 1, py: 2 }}>
-              {q ? "No matching records found." : "Type a keyword like 'Singapore', 'AWS', 'Wallets', or 'Approvals'."}
+              {q
+                ? "No matching records found."
+                : "Type a keyword like 'Singapore', 'AWS', 'Wallets', or 'Approvals'."}
             </Caption>
           ) : (
             results.map((r, i) => (
@@ -374,7 +591,16 @@ function QuickSearch({ open, onClose, role, searchData, onSelectTab }) {
 
 /* ───────── Shell ───────── */
 export function NavigationShell({
-  activeTab, onSelectTab, roleKey, onChangeRole, notifications, onMarkAllRead, onMarkRead, searchData, badges, children,
+  activeTab,
+  onSelectTab,
+  roleKey,
+  onChangeRole,
+  notifications,
+  onMarkAllRead,
+  onMarkRead,
+  searchData,
+  badges,
+  children,
 }) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -387,7 +613,8 @@ export function NavigationShell({
   const { data: supportUnread } = useSupportUnread();
 
   const role = ROLES[roleKey] || ROLES.dept_admin;
-  const activeLabel = NAV_ITEMS.find((i) => i.id === activeTab)?.label || "Dashboard";
+  const activeLabel =
+    NAV_ITEMS.find((i) => i.id === activeTab)?.label || "Dashboard";
   const unreadCount = notifications.filter((n) => n.unread).length;
 
   // ⌘K / Ctrl+K toggles quick search
@@ -420,7 +647,13 @@ export function NavigationShell({
   };
   
   return (
-    <Box sx={{ display: "flex", minHeight: "100vh", bgcolor: "background.default" }}>
+    <Box
+      sx={{
+        display: "flex",
+        minHeight: "100vh",
+        bgcolor: "background.default",
+      }}
+    >
       {/* Desktop sidebar */}
       <Box
         component="aside"
@@ -436,15 +669,25 @@ export function NavigationShell({
           borderColor: lineColor,
         }}
       >
-        <SidebarContent {...sidebarProps} collapsed={collapsed} onToggleCollapse={() => setCollapsed((c) => !c)} />
+        <SidebarContent
+          {...sidebarProps}
+          collapsed={collapsed}
+          onToggleCollapse={() => setCollapsed((c) => !c)}
+        />
       </Box>
 
       {/* Mobile drawer */}
-      <Drawer open={mobileOpen} onClose={() => setMobileOpen(false)} PaperProps={{ sx: { width: 272, bgcolor: "background.default" } }}>
+      <Drawer
+        open={mobileOpen}
+        onClose={() => setMobileOpen(false)}
+        PaperProps={{ sx: { width: 272, bgcolor: "background.default" } }}
+      >
         <SidebarContent {...sidebarProps} collapsed={false} isMobile />
       </Drawer>
 
-      <Box sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
+      <Box
+        sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}
+      >
         {/* Top bar */}
         <Box
           component="header"
@@ -465,14 +708,34 @@ export function NavigationShell({
           }}
         >
           <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
-            <IconButton onClick={() => setMobileOpen(true)} sx={{ display: { xs: "inline-flex", md: "none" }, border: 1, borderColor: lineColor }}>
+            <IconButton
+              onClick={() => setMobileOpen(true)}
+              sx={{
+                display: { xs: "inline-flex", md: "none" },
+                border: 1,
+                borderColor: lineColor,
+              }}
+            >
               <MenuRounded fontSize="small" />
             </IconButton>
-            <Typography variant="subtitle1" fontWeight={700} sx={{ lineHeight: 1.2 }}>{activeLabel}</Typography>
+            <Typography
+              variant="subtitle1"
+              fontWeight={700}
+              sx={{ lineHeight: 1.2 }}
+            >
+              {activeLabel}
+            </Typography>
             <Chip
               size="small"
               label={role.user.department}
-              sx={{ height: 22, fontSize: 11.5, fontWeight: 600, bgcolor: "background.paper", border: 1, borderColor: lineColor }}
+              sx={{
+                height: 22,
+                fontSize: 11.5,
+                fontWeight: 600,
+                bgcolor: "background.paper",
+                border: 1,
+                borderColor: lineColor,
+              }}
             />
           </Box>
 
@@ -481,10 +744,28 @@ export function NavigationShell({
               size="small"
               onClick={() => setSearchOpen(true)}
               startIcon={<SearchRounded fontSize="small" />}
-              sx={{ ...iconBox, display: { xs: "none", sm: "inline-flex" }, color: "text.secondary", px: 1.5, py: 0.65, textTransform: "none", minWidth: 190, justifyContent: "space-between" }}
+              sx={{
+                ...iconBox,
+                display: { xs: "none", sm: "inline-flex" },
+                color: "text.secondary",
+                px: 1.5,
+                py: 0.65,
+                textTransform: "none",
+                minWidth: 190,
+                justifyContent: "space-between",
+              }}
             >
               <span>Quick jump...</span>
-              <Chip size="small" label="⌘K" sx={{ height: 20, fontSize: 11, bgcolor: "background.default", ml: 1 }} />
+              <Chip
+                size="small"
+                label="⌘K"
+                sx={{
+                  height: 20,
+                  fontSize: 11,
+                  bgcolor: "background.default",
+                  ml: 1,
+                }}
+              />
             </Button>
 
             <Button
@@ -492,12 +773,25 @@ export function NavigationShell({
               variant="outlined"
               onClick={(e) => setRoleAnchor(e.currentTarget)}
               endIcon={<SwapVertRounded fontSize="small" />}
-              sx={{ ...iconBox, color: "text.primary", textTransform: "none", fontWeight: 600, fontSize: 12.5 }}
+              sx={{
+                ...iconBox,
+                color: "text.primary",
+                textTransform: "none",
+                fontWeight: 600,
+                fontSize: 12.5,
+              }}
             >
               Role: {role.label}
             </Button>
-            <Menu anchorEl={roleAnchor} open={Boolean(roleAnchor)} onClose={() => setRoleAnchor(null)} PaperProps={menuPaper({ minWidth: 230 })}>
-              <Caption block sx={{ px: 2, py: 0.75 }}>Preview Role-Based Experience</Caption>
+            <Menu
+              anchorEl={roleAnchor}
+              open={Boolean(roleAnchor)}
+              onClose={() => setRoleAnchor(null)}
+              PaperProps={menuPaper({ minWidth: 230 })}
+            >
+              <Caption block sx={{ px: 2, py: 0.75 }}>
+                Preview Role-Based Experience
+              </Caption>
               {Object.values(ROLES).map((r) => (
                 <MenuItem
                   key={r.key}
@@ -508,24 +802,45 @@ export function NavigationShell({
                   }}
                 >
                   <Box>
-                    <Typography variant="body2" fontWeight={600}>{r.label}</Typography>
-                    <Caption>{r.user.name} · {r.user.department}</Caption>
+                    <Typography variant="body2" fontWeight={600}>
+                      {r.label}
+                    </Typography>
+                    <Caption>
+                      {r.user.name} · {r.user.department}
+                    </Caption>
                   </Box>
                 </MenuItem>
               ))}
             </Menu>
 
-            <IconButton onClick={(e) => setNotifAnchor(e.currentTarget)} sx={iconBox}>
-              <Badge badgeContent={unreadCount} color="primary"><NotificationsRounded fontSize="small" /></Badge>
+            <IconButton
+              onClick={(e) => setNotifAnchor(e.currentTarget)}
+              sx={iconBox}
+            >
+              <Badge badgeContent={unreadCount} color="primary">
+                <NotificationsRounded fontSize="small" />
+              </Badge>
             </IconButton>
 
-            <IconButton onClick={(e) => setProfileAnchor(e.currentTarget)} sx={{ p: 0.25 }}>
+            <IconButton
+              onClick={(e) => setProfileAnchor(e.currentTarget)}
+              sx={{ p: 0.25 }}
+            >
               <Avatar sx={userAvatar}>{role.user.avatar}</Avatar>
             </IconButton>
           </Box>
         </Box>
 
-        <Box component="main" sx={{ flex: 1, p: { xs: 2, md: 3.5 }, maxWidth: 1520, width: "100%", mx: "auto" }}>
+        <Box
+          component="main"
+          sx={{
+            flex: 1,
+            p: { xs: 2, md: 3.5 },
+            maxWidth: 1520,
+            width: "100%",
+            mx: "auto",
+          }}
+        >
           {children}
         </Box>
       </Box>
@@ -539,8 +854,19 @@ export function NavigationShell({
         onMarkRead={onMarkRead}
         onSelectTab={onSelectTab}
       />
-      <ProfileMenu anchor={profileAnchor} onClose={() => setProfileAnchor(null)} user={role.user} onSelectTab={onSelectTab} />
-      <QuickSearch open={searchOpen} onClose={() => setSearchOpen(false)} role={role} searchData={searchData} onSelectTab={onSelectTab} />
+      <ProfileMenu
+        anchor={profileAnchor}
+        onClose={() => setProfileAnchor(null)}
+        user={role.user}
+        onSelectTab={onSelectTab}
+      />
+      <QuickSearch
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        role={role}
+        searchData={searchData}
+        onSelectTab={onSelectTab}
+      />
     </Box>
   );
 }

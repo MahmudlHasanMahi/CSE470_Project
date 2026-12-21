@@ -11,12 +11,22 @@ const getDashboard = async (month) =>
   (await api.get("/financial-health/dashboard", { params: month ? { month } : {} }))
     .data;
 
+const getScoreHistory = async (months) =>
+  (await api.get("/financial-health/score-history", { params: { months } })).data;
+
 // ---------- hooks ---------- :)
 export function useFinancialDashboard(month) {
   return useQuery({
     queryKey: [FINANCIAL_HEALTH_KEY, "dashboard", month || "current"],
     queryFn: () => getDashboard(month),
     placeholderData: keepPreviousData, // keep the old numbers on screen while a new month loads
+  });
+}
+
+export function useScoreHistory(months = 6) {
+  return useQuery({
+    queryKey: [FINANCIAL_HEALTH_KEY, "score-history", months],
+    queryFn: () => getScoreHistory(months),
   });
 }
 

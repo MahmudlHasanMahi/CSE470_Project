@@ -29,4 +29,9 @@ export class UsersController {
   getMyWallets(req) {
     return this.walletsService.findForUser(req.user.id);
   }
+  @Get('me/department-members')
+  @Bind(Req())
+  getDepartmentMembers(req) {
+    return this.usersService.getDepartmentMembers(req.user.id);
+  }
 }

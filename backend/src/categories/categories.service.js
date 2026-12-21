@@ -21,6 +21,27 @@ const DEFAULT_CATEGORIES = [
   { name: 'Sales', type: 'income', color: '#0288D1' },
 ];
 
+const MAX_NAME = 50;
+const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+
+function parseName(value) {
+  const name = String(value ?? '').trim();
+  if (!name) throw new BadRequestException('Category name is required');
+  if (name.length > MAX_NAME) {
+    throw new BadRequestException(`Category name must be ${MAX_NAME} characters or fewer`);
+  }
+  return name;
+}
+
+function parseColor(value, fallback) {
+  if (value === undefined || value === null || value === '') return fallback;
+  const color = String(value).trim();
+  if (!HEX_COLOR.test(color)) {
+    throw new BadRequestException('Color must be a hex value like #7743DB');
+  }
+  return color.toUpperCase();
+}
+
 @Injectable()
 @Dependencies(PrismaService)
 export class CategoriesService {
@@ -59,11 +80,9 @@ export class CategoriesService {
   }
 
   async createForUser(userId, body) {
-    const name = String(body.name || '').trim();
+    const name = parseName(body.name);
     const type = body.type === 'income' ? 'income' : 'expense';
-    const color = body.color ? String(body.color).trim() : '#7743DB';
-
-    if (!name) throw new BadRequestException('Category name is required');
+    const color = parseColor(body.color, '#7743DB');
 
     const existing = await this.prisma.category.findFirst({
       where: {
@@ -88,15 +107,28 @@ export class CategoriesService {
       throw new ForbiddenException('Cannot modify default or other users’ categories');
     }
 
-    const name = body.name !== undefined ? String(body.name).trim() : category.name;
-    if (!name) throw new BadRequestException('Category name cannot be empty');
+    const name = body.name !== undefined ? parseName(body.name) : category.name;
+    const color = body.color !== undefined ? parseColor(body.color, category.color) : category.color;
+
+    // Same duplicate rule as create (defaults included); avoids a raw DB
+    // unique-constraint error when renaming onto an existing name.
+    if (name.toLowerCase() !== category.name.toLowerCase()) {
+      const existing = await this.prisma.category.findFirst({
+        where: {
+          id: { not: id },
+          name: { equals: name, mode: 'insensitive' },
+          type: category.type,
+          OR: [{ userId: null }, { userId }],
+        },
+      });
+      if (existing) {
+        throw new ConflictException(`Category "${name}" already exists`);
+      }
+    }
 
     return this.prisma.category.update({
       where: { id },
-      data: {
-        name,
-        color: body.color !== undefined ? String(body.color).trim() : category.color,
-      },
+      data: { name, color },
     });
   }
 

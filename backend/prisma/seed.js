@@ -269,29 +269,138 @@ async function main() {
   for (const person of PEOPLE) {
     if (!person.personal) continue;
     const user = users.get(person.key);
-    const wallet = await prisma.wallet.upsert({
-      where: { userId: user.id },
-      update: {
-        name: `${person.name}'s Personal Wallet`,
-        type: 'Personal',
-        balance: person.personal.balance ?? 5000,
-        perTransactionLimit: person.personal.perTransactionLimit ?? null,
-        dailyLimit: person.personal.dailyLimit ?? null,
-        monthlyLimit: person.personal.monthlyLimit ?? null,
-        status: 'active',
-      },
-      create: {
-        name: `${person.name}'s Personal Wallet`,
-        type: 'Personal',
-        userId: user.id,
-        balance: person.personal.balance ?? 5000,
-        perTransactionLimit: person.personal.perTransactionLimit ?? null,
-        dailyLimit: person.personal.dailyLimit ?? null,
-        monthlyLimit: person.personal.monthlyLimit ?? null,
-        status: 'active',
+    const personalWalletName = `${person.name}'s Personal Wallet`;
+    const personalData = {
+      name: personalWalletName,
+      type: 'Personal',
+      balance: person.personal.balance ?? 5000,
+      perTransactionLimit: person.personal.perTransactionLimit ?? null,
+      dailyLimit: person.personal.dailyLimit ?? null,
+      monthlyLimit: person.personal.monthlyLimit ?? null,
+      status: 'active',
+    };
+    const existingPersonal = await prisma.wallet.findFirst({
+      where: { userId: user.id, type: 'Personal', name: personalWalletName },
+    });
+    const wallet = existingPersonal
+      ? await prisma.wallet.update({
+          where: { id: existingPersonal.id },
+          data: personalData,
+        })
+      : await prisma.wallet.create({
+          data: { ...personalData, userId: user.id },
+        });
+    personalWallets.set(person.key, wallet);
+  }
+
+  // Convenience aliases used by the demo financial data below.
+  const manager = users.get('john');
+  const employee = users.get('sarah');
+  const rafi = users.get('rafi');
+  const nadia = users.get('nadia');
+  const michael = users.get('michael');
+  const employeeWallet = personalWallets.get('sarah');
+
+  const categorySeeds = [
+    { name: 'Food', color: '#7743DB' },
+    { name: 'Housing', color: '#2E7D32' },
+    { name: 'Transportation', color: '#0288D1' },
+    { name: 'Utilities', color: '#ED6C02' },
+    { name: 'Healthcare', color: '#D32F2F' },
+    { name: 'Entertainment', color: '#9C27B0' },
+  ];
+  // System default categories (userId = null). Same list as
+  // DEFAULT_CATEGORIES in src/categories/categories.service.js. They are
+  // created here so the demo data below can use them; the service only adds
+  // defaults when none exist yet.
+  const defaultCategorySeeds = [
+    { name: 'Food', type: 'expense', color: '#7743DB' },
+    { name: 'Transport', type: 'expense', color: '#9D6FE8' },
+    { name: 'Shopping', type: 'expense', color: '#C3ACD0' },
+    { name: 'Bills', type: 'expense', color: '#E07A5F' },
+    { name: 'Health', type: 'expense', color: '#3D9970' },
+    { name: 'Entertainment', type: 'expense', color: '#F2A65A' },
+    { name: 'Other', type: 'expense', color: '#6B6080' },
+    { name: 'Salary', type: 'income', color: '#2E7D32' },
+    { name: 'Sales', type: 'income', color: '#0288D1' },
+  ];
+  const defaultCategories = {};
+  for (const category of defaultCategorySeeds) {
+    // Prisma cannot upsert on a unique key that contains null (userId).
+    defaultCategories[`${category.type}:${category.name}`] =
+      (await prisma.category.findFirst({
+        where: { userId: null, name: category.name, type: category.type },
+      })) ?? (await prisma.category.create({ data: { ...category, userId: null } }));
+  }
+
+  // A user category must not repeat a default name (the API blocks this too),
+  // otherwise "Food" shows up twice. Older seeds created such copies, so move
+  // their transactions and budget items to the default and delete the copy.
+  for (const category of defaultCategorySeeds) {
+    const target = defaultCategories[`${category.type}:${category.name}`];
+    const copies = await prisma.category.findMany({
+      where: {
+        userId: { not: null },
+        name: { equals: category.name, mode: 'insensitive' },
+        type: category.type,
       },
     });
-    personalWallets.set(person.key, wallet);
+    for (const copy of copies) {
+      await prisma.txn.updateMany({
+        where: { categoryId: copy.id },
+        data: { categoryId: target.id },
+      });
+      await prisma.recurringPayment.updateMany({
+        where: { categoryId: copy.id },
+        data: { categoryId: target.id },
+      });
+      await prisma.financialScenarioItem.updateMany({
+        where: { categoryId: copy.id },
+        data: { categoryId: target.id },
+      });
+      const items = await prisma.budgetItem.findMany({
+        where: { categoryId: copy.id },
+      });
+      for (const item of items) {
+        const clash = await prisma.budgetItem.findUnique({
+          where: {
+            budgetId_categoryId: { budgetId: item.budgetId, categoryId: target.id },
+          },
+        });
+        if (clash) await prisma.budgetItem.delete({ where: { id: item.id } });
+        else
+          await prisma.budgetItem.update({
+            where: { id: item.id },
+            data: { categoryId: target.id },
+          });
+      }
+      await prisma.category.delete({ where: { id: copy.id } });
+    }
+  }
+
+  // Demo categories: the default one when the name exists, otherwise a
+  // category owned by the demo employee.
+  const categories = {};
+  for (const category of categorySeeds) {
+    const fallback = defaultCategories[`expense:${category.name}`];
+    categories[category.name] =
+      fallback ??
+      (await prisma.category.upsert({
+        where: {
+          userId_name_type: {
+            userId: employee.id,
+            name: category.name,
+            type: 'expense',
+          },
+        },
+        update: { color: category.color },
+        create: {
+          userId: employee.id,
+          name: category.name,
+          type: 'expense',
+          color: category.color,
+        },
+      }));
   }
 
   // 5. Department wallets
@@ -299,30 +408,35 @@ async function main() {
 
   for (const dept of DEPARTMENTS) {
     const department = departments.get(dept.name);
-    const wallet = await prisma.wallet.upsert({
-      where: { departmentId: department.id },
-      update: {
-        name: dept.wallet.name,
-        type: 'Department',
-        balance: dept.wallet.balance ?? 100000,
-        perTransactionLimit: dept.wallet.perTransactionLimit ?? null,
-        dailyLimit: dept.wallet.dailyLimit ?? null,
-        monthlyLimit: dept.wallet.monthlyLimit ?? null,
-        status: 'active',
-      },
-      create: {
-        name: dept.wallet.name,
-        type: 'Department',
+    const deptData = {
+      name: dept.wallet.name,
+      type: 'Department',
+      balance: dept.wallet.balance ?? 100000,
+      perTransactionLimit: dept.wallet.perTransactionLimit ?? null,
+      dailyLimit: dept.wallet.dailyLimit ?? null,
+      monthlyLimit: dept.wallet.monthlyLimit ?? null,
+      status: 'active',
+    };
+    const existingDept = await prisma.wallet.findFirst({
+      where: {
         departmentId: department.id,
-        balance: dept.wallet.balance ?? 100000,
-        perTransactionLimit: dept.wallet.perTransactionLimit ?? null,
-        dailyLimit: dept.wallet.dailyLimit ?? null,
-        monthlyLimit: dept.wallet.monthlyLimit ?? null,
-        status: 'active',
+        type: 'Department',
+        name: dept.wallet.name,
       },
     });
+    const wallet = existingDept
+      ? await prisma.wallet.update({
+          where: { id: existingDept.id },
+          data: deptData,
+        })
+      : await prisma.wallet.create({
+          data: { ...deptData, departmentId: department.id },
+        });
     deptWallets.set(dept.name, wallet);
   }
+
+  const department = departments.get('Engineering');
+  const departmentWallet = deptWallets.get('Engineering');
 
   // 6. Department wallet memberships
   for (const dept of DEPARTMENTS) {
@@ -371,6 +485,37 @@ async function main() {
     }
   }
 
+  // 7. Transaction helper (one object, so the order of values cannot be mixed up)
+  function transaction({
+    reference,
+    type,
+    amount,
+    status,
+    categoryId = null,
+    sourceWalletId = null,
+    destinationWalletId = null,
+    externalAccountId = null,
+    description,
+    createdBy,
+    days,
+    occurredAt,
+  }) {
+    return {
+      reference,
+      type,
+      categoryId,
+      amount,
+      status,
+      sourceWalletId,
+      destinationWalletId,
+      externalAccountId,
+      description,
+      createdBy,
+      occurredAt: occurredAt || daysAgo(days),
+    };
+  }
+
+  // Personal external accounts, created for every person with a personal wallet.
   for (let index = 0; index < PEOPLE.length; index += 1) {
     const person = PEOPLE[index];
     const wallet = personalWallets.get(person.key);
@@ -584,6 +729,565 @@ async function main() {
     });
   }
 
+  const dhakaOffsetMs = 6 * 60 * 60 * 1000;
+  const nowInDhaka = new Date(Date.now() + dhakaOffsetMs);
+  const todayInDhaka = new Date(
+    Date.UTC(
+      nowInDhaka.getUTCFullYear(),
+      nowInDhaka.getUTCMonth(),
+      nowInDhaka.getUTCDate(),
+    ) - dhakaOffsetMs,
+  );
+  const currentDhakaDay = nowInDhaka.getUTCDate();
+
+  function dateInDhakaMonth(monthOffset, day, hour = 0) {
+    const firstOfMonth = new Date(
+      Date.UTC(
+        nowInDhaka.getUTCFullYear(),
+        nowInDhaka.getUTCMonth() + monthOffset,
+        1,
+      ),
+    );
+    const daysInMonth = new Date(
+      Date.UTC(
+        firstOfMonth.getUTCFullYear(),
+        firstOfMonth.getUTCMonth() + 1,
+        0,
+      ),
+    ).getUTCDate();
+    return new Date(
+      Date.UTC(
+        firstOfMonth.getUTCFullYear(),
+        firstOfMonth.getUTCMonth(),
+        Math.min(day, daysInMonth),
+        hour,
+      ) - dhakaOffsetMs,
+    );
+  }
+
+  function dhakaMonthKey(monthOffset) {
+    const monthStart = new Date(
+      Date.UTC(
+        nowInDhaka.getUTCFullYear(),
+        nowInDhaka.getUTCMonth() + monthOffset,
+        1,
+      ),
+    );
+    const month = String(monthStart.getUTCMonth() + 1).padStart(2, '0');
+    return `${monthStart.getUTCFullYear()}-${month}`;
+  }
+
+  const monthlyExpenses = [
+    {
+      offset: -4,
+      amounts: {
+        Food: 8200,
+        Housing: 15000,
+        Transportation: 2400,
+        Utilities: 3000,
+        Healthcare: 1000,
+      },
+    },
+    {
+      offset: -3,
+      amounts: {
+        Food: 9000,
+        Housing: 15000,
+        Transportation: 2700,
+        Utilities: 3300,
+        Healthcare: 1200,
+      },
+    },
+    {
+      offset: -2,
+      amounts: {
+        Food: 10000,
+        Housing: 15000,
+        Transportation: 3500,
+        Utilities: 3500,
+        Entertainment: 1600,
+      },
+    },
+    {
+      offset: -1,
+      amounts: {
+        Food: 11000,
+        Housing: 15000,
+        Transportation: 3000,
+        Utilities: 3800,
+        Healthcare: 1200,
+      },
+    },
+    {
+      offset: 0,
+      amounts: {
+        Food: 13500,
+        Housing: 15000,
+        Transportation: 4000,
+        Utilities: 4000,
+        Entertainment: 1800,
+      },
+    },
+  ];
+
+  const demoTransactions = [];
+  for (const month of monthlyExpenses) {
+    demoTransactions.push(
+      transaction({
+        // Recorded as the employee's income so Income & Expenses, Reports and
+        // Savings Goals count it (wallet-to-wallet transfers are not income).
+        reference: `SEED-DEMO-SALARY-${dhakaMonthKey(month.offset)}`,
+        type: 'income',
+        amount: 60000,
+        status: 'posted',
+        categoryId: defaultCategories['income:Salary'].id,
+        sourceWalletId: departmentWallet.id,
+        destinationWalletId: employeeWallet.id,
+        description: 'Monthly Engineering salary',
+        createdBy: employee.id,
+        occurredAt: dateInDhakaMonth(month.offset, 1, 9),
+      }),
+    );
+
+    let expenseIndex = 0;
+    for (const [categoryName, amount] of Object.entries(month.amounts)) {
+      const requestedDay = [3, 6, 9, 12, 15][expenseIndex];
+      const occurredAt =
+        month.offset === 0
+          ? dateInDhakaMonth(0, Math.min(requestedDay, currentDhakaDay), 12)
+          : dateInDhakaMonth(month.offset, requestedDay, 12);
+      demoTransactions.push(
+        transaction({
+          reference: `SEED-DEMO-EXPENSE-${dhakaMonthKey(month.offset)}-${categoryName.toUpperCase()}`,
+          type: 'expense',
+          amount,
+          status: 'posted',
+          categoryId: categories[categoryName].id,
+          sourceWalletId: employeeWallet.id,
+          description: `${categoryName} spending`,
+          createdBy: employee.id,
+          occurredAt,
+        }),
+      );
+      expenseIndex += 1;
+    }
+  }
+
+  for (const txn of demoTransactions) {
+    const { reference, ...data } = txn;
+    await prisma.txn.upsert({
+      where: { reference },
+      update: data,
+      create: txn,
+    });
+  }
+
+  async function seedBudget(month, limits) {
+    const budget = await prisma.budget.upsert({
+      where: {
+        userId_month: { userId: employee.id, month },
+      },
+      update: {},
+      create: { userId: employee.id, month },
+    });
+    for (const [categoryName, limitAmount] of Object.entries(limits)) {
+      await prisma.budgetItem.upsert({
+        where: {
+          budgetId_categoryId: {
+            budgetId: budget.id,
+            categoryId: categories[categoryName].id,
+          },
+        },
+        update: { limitAmount },
+        create: {
+          budgetId: budget.id,
+          categoryId: categories[categoryName].id,
+          limitAmount,
+        },
+      });
+    }
+  }
+
+  await seedBudget(dhakaMonthKey(-1), {
+    Food: 10000,
+    Housing: 14000,
+    Transportation: 3500,
+  });
+  await seedBudget(dhakaMonthKey(0), {
+    Food: 12000,
+    Housing: 16000,
+    Transportation: 3000,
+  });
+
+  function calculateSeedSchedule({
+    principal,
+    annualInterestRate,
+    termMonths,
+    startMonthOffset,
+    dueDay,
+  }) {
+    const principalPaisa = Math.round(principal * 100);
+    const monthlyRate = annualInterestRate / 100 / 12;
+    const regularPaymentPaisa = Math.round(
+      monthlyRate === 0
+        ? principalPaisa / termMonths
+        : (principalPaisa * monthlyRate) /
+            (1 - (1 + monthlyRate) ** -termMonths),
+    );
+    let remainingPaisa = principalPaisa;
+    const schedule = [];
+
+    for (let index = 0; index < termMonths; index += 1) {
+      const interestDuePaisa = Math.round(remainingPaisa * monthlyRate);
+      const principalDuePaisa =
+        index === termMonths - 1
+          ? remainingPaisa
+          : Math.min(
+              remainingPaisa,
+              Math.max(regularPaymentPaisa - interestDuePaisa, 0),
+            );
+      schedule.push({
+        number: index + 1,
+        dueDate: dateInDhakaMonth(
+          startMonthOffset + index + 1,
+          dueDay,
+        ),
+        principalDuePaisa,
+        interestDuePaisa,
+        amountDuePaisa: principalDuePaisa + interestDuePaisa,
+      });
+      remainingPaisa -= principalDuePaisa;
+    }
+
+    return { principalPaisa, regularPaymentPaisa, schedule };
+  }
+
+  const firstLoanConfig = {
+    id: 'a5299bd8-5cc1-4f3d-b8bd-9fe72f010101',
+    lenderName: 'Demo City Bank',
+    lenderType: 'bank',
+    loanType: 'personal',
+    principal: 100000,
+    annualInterestRate: 12,
+    termMonths: 12,
+    startMonthOffset: -4,
+    startDay: 1,
+    dueDay: 1,
+    paidInstallments: 3,
+  };
+  const secondLoanConfig = {
+    id: 'a5299bd8-5cc1-4f3d-b8bd-9fe72f010102',
+    lenderName: 'Demo Education Finance',
+    lenderType: 'other',
+    loanType: 'education',
+    principal: 200000,
+    annualInterestRate: 9,
+    termMonths: 24,
+    startMonthOffset: -1,
+    startDay: 15,
+    dueDay: Math.min(currentDhakaDay + 5, 28),
+    paidInstallments: 0,
+  };
+
+  async function seedLoan(config, loanNumber) {
+    const startDate = dateInDhakaMonth(
+      config.startMonthOffset,
+      config.startDay,
+    );
+    const { principalPaisa, regularPaymentPaisa, schedule } =
+      calculateSeedSchedule({
+        principal: config.principal,
+        annualInterestRate: config.annualInterestRate,
+        termMonths: config.termMonths,
+        startMonthOffset: config.startMonthOffset,
+        dueDay: config.dueDay,
+      });
+    const remainingPrincipalPaisa = schedule
+      .slice(0, config.paidInstallments)
+      .reduce(
+        (remaining, installment) =>
+          remaining - installment.principalDuePaisa,
+        principalPaisa,
+      );
+    const loanData = {
+      userId: employee.id,
+      walletId: null,
+      lenderName: config.lenderName,
+      lenderType: config.lenderType,
+      loanType: config.loanType,
+      principal: (principalPaisa / 100).toFixed(2),
+      annualInterestRate: config.annualInterestRate.toFixed(3),
+      termMonths: config.termMonths,
+      startDate,
+      dueDay: config.dueDay,
+      monthlyPayment: (regularPaymentPaisa / 100).toFixed(2),
+      remainingPrincipal: (remainingPrincipalPaisa / 100).toFixed(2),
+      status: 'active',
+      disbursementTxnId: null,
+    };
+    const loan = await prisma.loan.upsert({
+      where: { id: config.id },
+      update: loanData,
+      create: { id: config.id, ...loanData },
+    });
+
+    for (const installment of schedule) {
+      const isPaid = installment.number <= config.paidInstallments;
+      const installmentIsOverdue =
+        !isPaid && installment.dueDate < todayInDhaka;
+      let paymentTxnId = null;
+      let paidAt = null;
+      const amountDue = (installment.amountDuePaisa / 100).toFixed(2);
+
+      if (isPaid) {
+        paidAt = installment.dueDate;
+        const txnReference = `SEED-DEMO-LOAN-${loanNumber}-PAY-${String(installment.number).padStart(2, '0')}`;
+        const paymentTxn = await prisma.txn.upsert({
+          where: { reference: txnReference },
+          update: {
+            type: 'loan_repayment',
+            categoryId: null,
+            amount: amountDue,
+            status: 'posted',
+            paymentMethod: 'WALLET',
+            sourceWalletId: employeeWallet.id,
+            destinationWalletId: null,
+            externalAccountId: null,
+            description: `${config.lenderName} installment ${installment.number}`,
+            createdBy: employee.id,
+            occurredAt: paidAt,
+          },
+          create: {
+            reference: txnReference,
+            type: 'loan_repayment',
+            amount: amountDue,
+            status: 'posted',
+            paymentMethod: 'WALLET',
+            sourceWalletId: employeeWallet.id,
+            description: `${config.lenderName} installment ${installment.number}`,
+            createdBy: employee.id,
+            occurredAt: paidAt,
+          },
+        });
+        paymentTxnId = paymentTxn.id;
+      }
+
+      const installmentData = {
+        loanId: loan.id,
+        number: installment.number,
+        dueDate: installment.dueDate,
+        principalDue: (installment.principalDuePaisa / 100).toFixed(2),
+        interestDue: (installment.interestDuePaisa / 100).toFixed(2),
+        amountDue,
+        amountPaid: isPaid ? amountDue : '0.00',
+        status: isPaid ? 'paid' : installmentIsOverdue ? 'overdue' : 'pending',
+        paidAt,
+        paymentTxnId,
+      };
+      const storedInstallment = await prisma.loanInstallment.upsert({
+        where: {
+          loanId_number: { loanId: loan.id, number: installment.number },
+        },
+        update: installmentData,
+        create: installmentData,
+      });
+
+      if (isPaid) {
+        await prisma.loanPayment.upsert({
+          where: { installmentId: storedInstallment.id },
+          update: {
+            loanId: loan.id,
+            walletId: employeeWallet.id,
+            txnId: paymentTxnId,
+            amount: amountDue,
+            paidAt,
+          },
+          create: {
+            loanId: loan.id,
+            installmentId: storedInstallment.id,
+            walletId: employeeWallet.id,
+            txnId: paymentTxnId,
+            amount: amountDue,
+            paidAt,
+          },
+        });
+      }
+    }
+  }
+
+  await seedLoan(firstLoanConfig, 1);
+  await seedLoan(secondLoanConfig, 2);
+
+  async function seedSharedExpense({
+    id,
+    paidById,
+    title,
+    totalAmount,
+    participants,
+    dateOffset,
+    expenseDay,
+  }) {
+    await prisma.sharedExpense.upsert({
+      where: { id },
+      update: {
+        paidById,
+        title,
+        totalAmount,
+        splitMethod: 'equal',
+        expenseDate: dateInDhakaMonth(dateOffset, expenseDay),
+      },
+      create: {
+        id,
+        paidById,
+        title,
+        totalAmount,
+        splitMethod: 'equal',
+        expenseDate: dateInDhakaMonth(dateOffset, expenseDay),
+      },
+    });
+    const share = totalAmount / (participants.length + 1);
+    for (let index = 0; index < participants.length; index += 1) {
+      const participant = participants[index];
+      const entryId = `b5299bd8-5cc1-4f3d-b8bd-${String(sharedExpenseEntryId++).padStart(12, '0')}`;
+      await prisma.iouEntry.upsert({
+        where: { id: entryId },
+        update: {
+          creditorId: paidById,
+          debtorId: participant.id,
+          amount: share.toFixed(2),
+          kind: 'shared_expense',
+          sharedExpenseId: id,
+          description: title,
+          status: 'open',
+          createdBy: paidById,
+        },
+        create: {
+          id: entryId,
+          creditorId: paidById,
+          debtorId: participant.id,
+          amount: share.toFixed(2),
+          kind: 'shared_expense',
+          sharedExpenseId: id,
+          description: title,
+          createdBy: paidById,
+        },
+      });
+    }
+  }
+
+  let sharedExpenseEntryId = 1;
+  const lunchId = 'c5299bd8-5cc1-4f3d-b8bd-9fe72f010101';
+  const rafiDinnerId = 'c5299bd8-5cc1-4f3d-b8bd-9fe72f010102';
+  const nadiaDinnerId = 'c5299bd8-5cc1-4f3d-b8bd-9fe72f010103';
+  const michaelRideId = 'c5299bd8-5cc1-4f3d-b8bd-9fe72f010104';
+  await seedSharedExpense({
+    id: lunchId,
+    paidById: employee.id,
+    title: 'Team lunch at Demo Cafe',
+    totalAmount: 1200,
+    participants: [rafi, nadia, michael],
+    dateOffset: -1,
+    expenseDay: 17,
+  });
+  await seedSharedExpense({
+    id: rafiDinnerId,
+    paidById: rafi.id,
+    title: 'Groceries for the team',
+    totalAmount: 900,
+    participants: [employee, nadia, michael],
+    dateOffset: -1,
+    expenseDay: 18,
+  });
+  await seedSharedExpense({
+    id: nadiaDinnerId,
+    paidById: nadia.id,
+    title: 'Dinner after work',
+    totalAmount: 1500,
+    participants: [employee, rafi, michael],
+    dateOffset: 0,
+    expenseDay: 10,
+  });
+  await seedSharedExpense({
+    id: michaelRideId,
+    paidById: michael.id,
+    title: 'Ride share home',
+    totalAmount: 800,
+    participants: [employee, rafi, nadia],
+    dateOffset: 0,
+    expenseDay: 12,
+  });
+
+  const demoIous = [
+    {
+      id: 'd5299bd8-5cc1-4f3d-b8bd-9fe72f010101',
+      creditorId: employee.id,
+      debtorId: rafi.id,
+      amount: 100,
+      description: 'Snacks paid by Sarah',
+    },
+    {
+      id: 'd5299bd8-5cc1-4f3d-b8bd-9fe72f010102',
+      creditorId: nadia.id,
+      debtorId: employee.id,
+      amount: 125,
+      description: 'Book fair ticket',
+    },
+    {
+      id: 'd5299bd8-5cc1-4f3d-b8bd-9fe72f010103',
+      creditorId: michael.id,
+      debtorId: employee.id,
+      amount: 75,
+      description: 'Coffee share',
+    },
+    {
+      id: 'd5299bd8-5cc1-4f3d-b8bd-9fe72f010104',
+      creditorId: employee.id,
+      debtorId: michael.id,
+      amount: 60,
+      description: 'Parking change',
+    },
+  ];
+  for (const iou of demoIous) {
+    const { id, ...iouData } = iou;
+    await prisma.iouEntry.upsert({
+      where: { id },
+      update: {
+        ...iouData,
+        amount: iou.amount.toFixed(2),
+        kind: 'iou',
+        status: 'open',
+        createdBy: employee.id,
+        sharedExpenseId: null,
+      },
+      create: {
+        id,
+        ...iouData,
+        amount: iou.amount.toFixed(2),
+        kind: 'iou',
+        createdBy: employee.id,
+      },
+    });
+  }
+
+  await prisma.iouSettlement.upsert({
+    where: { id: 'e5299bd8-5cc1-4f3d-b8bd-9fe72f010101' },
+    update: {
+      fromUserId: rafi.id,
+      toUserId: employee.id,
+      amount: '50.00',
+      method: 'manual',
+      txnId: null,
+      note: 'Partial repayment for team lunch',
+    },
+    create: {
+      id: 'e5299bd8-5cc1-4f3d-b8bd-9fe72f010101',
+      fromUserId: rafi.id,
+      toUserId: employee.id,
+      amount: '50.00',
+      method: 'manual',
+      note: 'Partial repayment for team lunch',
+    },
+  });
   const externalCount = Array.from(externalsByWallet.values()).reduce(
     (sum, list) => sum + list.length,
     0,
@@ -596,10 +1300,12 @@ async function main() {
   console.log('  manager@example.com  — Engineering manager');
   console.log('  employee@example.com — Engineering employee');
   console.log('  admin@example.com    — organization admin');
+  console.log('  rafi@example.com, nadia@example.com, michael@example.com — demo participants');
   console.log(`Departments: ${DEPARTMENTS.length}`);
   console.log(`Wallets: ${personalWallets.size + deptWallets.size}`);
   console.log(`External accounts: ${externalCount}`);
-  console.log(`Transactions: ${transactions.length}`);
+  console.log(`Transactions: ${transactions.length + demoTransactions.length}`);
+  console.log('Demo loans: 2; shared expenses: 4; IOUs:', demoIous.length);
 }
 
 main()

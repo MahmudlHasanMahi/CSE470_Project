@@ -29,6 +29,9 @@ import { motion } from "framer-motion";
 import { useLocation, useNavigate } from "react-router-dom";
 import GridViewRounded from "@mui/icons-material/GridViewRounded";
 import AccountBalanceWalletRounded from "@mui/icons-material/AccountBalanceWalletRounded";
+import AccountBalanceRounded from "@mui/icons-material/AccountBalanceRounded";
+import PaymentsRounded from "@mui/icons-material/PaymentsRounded";
+import GroupsRounded from "@mui/icons-material/GroupsRounded";
 import SwapHorizRounded from "@mui/icons-material/SwapHorizRounded";
 import FactCheckRounded from "@mui/icons-material/FactCheckRounded";
 import NotificationsRounded from "@mui/icons-material/NotificationsRounded";
@@ -78,6 +81,17 @@ export const NAV_GROUPS = [
       { id: "recurring", label: "Recurring Payments", Icon: AutorenewRounded },
 
       { id: "support", label: "Support", Icon: SupportAgentRounded, badgeKey: "support" },
+      { id: "loans", label: "Loans & Debt", Icon: AccountBalanceRounded },
+      {
+        id: "debt-management",
+        label: "Debt Management",
+        Icon: PaymentsRounded,
+      },
+      {
+        id: "shared-expenses",
+        label: "Shared Expenses",
+        Icon: GroupsRounded,
+      },
     ],
   },
   {
@@ -102,6 +116,16 @@ export const NAV_GROUPS = [
 ];
 
 const NAV_ITEMS = NAV_GROUPS.flatMap((g) => g.items);
+
+// Tabs that are routed but not listed in NAV_GROUPS above.
+const EXTRA_LABELS = {
+  "team-ledger": "Team Ledger",
+  savings: "Savings Goals",
+  "income-expense": "Income & Expenses",
+  reports: "Reports & Forecast",
+  "financial-health": "Financial Health",
+  "financial-scenarios": "Scenario Planning",
+};
 
 const iconBox = {
   border: 1,
@@ -305,13 +329,13 @@ export function NavigationShell({
       }
       navigate(`/${basePath}/${tab}`);
     });
+  // Title follows the URL (/employee/<tab>) so it never shows a stale tab.
+  const currentTab = location.pathname.split("/")[2] || activeTab || "dashboard";
   const activeLabel =
-    NAV_ITEMS.find((i) => i.id === activeTab)?.label ||
-    (activeTab === "team-ledger"
-      ? "Team Ledger"
-      : activeTab === "savings"
-        ? "Savings Goals"
-        : "Dashboard");
+    NAV_ITEMS.find((i) => i.id === currentTab)?.label ||
+    EXTRA_LABELS[currentTab] ||
+    "Dashboard";
+  // const unreadCount = notifications.filter((n) => n.unread).length;
 
   // ⌘K / Ctrl+K toggles quick search
   useEffect(() => {

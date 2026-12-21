@@ -20,7 +20,7 @@ export class UsersService {
     });
     if (!user || user.status !== 'active') throw new UnauthorizedException();
 
-    // wallets the user owns (0 or 1, since Wallet.userId is unique)
+    // wallets the user directly owns
     const ownWallets = await this.prisma.wallet.count({
       where: { userId, status: 'active' },
     });
@@ -102,5 +102,49 @@ export class UsersService {
       })),
       departments,
     };
+  // Active employees in the signed-in manager's department. Org admins get
+  // everyone when they have no department of their own.
+  async getDepartmentMembers(userId) {
+    const me = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        departmentId: true,
+        role: { select: { name: true } },
+      },
+    });
+    if (!me || !['manager', 'org_admin'].includes(me.role?.name)) {
+      throw new ForbiddenException('Only managers can view department members');
+    }
+
+    const isOrgAdmin = me.role.name === 'org_admin';
+    if (!isOrgAdmin && !me.departmentId) return [];
+
+    const users = await this.prisma.user.findMany({
+      where: {
+        status: 'active',
+        id: { not: userId },
+        ...(isOrgAdmin
+          ? me.departmentId
+            ? { departmentId: me.departmentId }
+            : {}
+          : { departmentId: me.departmentId }),
+      },
+      orderBy: { name: 'asc' },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: { select: { name: true } },
+        department: { select: { name: true } },
+      },
+    });
+
+    return users.map((u) => ({
+      id: u.id,
+      name: u.name,
+      email: u.email,
+      role: u.role?.name ?? null,
+      department: u.department?.name ?? null,
+    }));
   }
 }
