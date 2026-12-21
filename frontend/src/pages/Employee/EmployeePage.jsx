@@ -4,6 +4,9 @@ import { ApprovalsView } from "./views/ApprovalsView.jsx";
 import { WalletsView } from "./views/WalletsView.jsx";
 import { ExpenseAnalyticsView } from "./views/ExpenseAnalyticsView.jsx";
 import { MonthlyBudgetsView } from "./views/MonthlyBudgetsView.jsx";
+import { IncomeExpenseView } from "./views/IncomeExpenseView.jsx";
+import { SavingsGoalsView } from "./views/SavingsGoalsView.jsx";
+import { ReportsForecastView } from "./views/ReportsForecastView.jsx";
 import { Alert, Snackbar } from "@mui/material";
 import { useState } from "react";
 import Dashboard from "./views/Dashboard";
@@ -32,7 +35,6 @@ import {
   INITIAL_SAVINGS,
   INITIAL_TRANSACTIONS,
   INITIAL_WALLETS,
-  ROLES,
   money,
 } from "./mockData.js";
 
@@ -69,7 +71,12 @@ const postedTx = ({ gateway, ...tx }) => ({
 
 export default function EmployeePage({ basePath = "/employee" }) {
   const navigate = useNavigate();
-  const [roleKey, setRoleKey] = useState("dept_admin");
+  const [roleKey] = useState("dept_admin");
+  const [toast, setToast] = useState({
+    open: false,
+    message: "",
+    severity: "success",
+  });
 
   const [wallets, walletList] = useList(INITIAL_WALLETS);
   const [budgets, budgetList] = useList(INITIAL_BUDGETS);
@@ -329,12 +336,6 @@ export default function EmployeePage({ basePath = "/employee" }) {
   const markAllRead = () => notificationList.patchAll({ unread: false });
   const markRead = (id) => notificationList.patch(id, { unread: false });
 
-  const badges = {
-    approvals: scope.byDept(approvals.filter((a) => a.status === "pending"))
-      .length,
-    notifications: notifications.filter((n) => n.unread).length,
-  };
-
   /* ───── Views ───── */
   const views = {
     overview: (
@@ -440,8 +441,11 @@ export default function EmployeePage({ basePath = "/employee" }) {
           
           <Route path="wallets" element={views["wallets"]} />
           <Route path="transactions" element={views["transactions"]} />
+          <Route path="income-expense" element={<IncomeExpenseView />} />
           <Route path="analytics" element={<ExpenseAnalyticsView />} />
           <Route path="budgets" element={<MonthlyBudgetsView />} />
+          <Route path="savings" element={<SavingsGoalsView />} />
+          <Route path="reports" element={<ReportsForecastView />} />
           <Route path="approvals" element={views["approvals"]} />
           <Route path="financial-health" element={<FinancialHealthView />} />
           <Route
@@ -458,6 +462,22 @@ export default function EmployeePage({ basePath = "/employee" }) {
           <Route path="recurring" element={<RecurringPage />} />
         </Route>
       </Routes>
+
+      <Snackbar
+        open={toast.open}
+        autoHideDuration={3600}
+        onClose={closeToast}
+        anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+      >
+        <Alert
+          onClose={closeToast}
+          severity={toast.severity}
+          variant="filled"
+          sx={{ borderRadius: "10px" }}
+        >
+          {toast.message}
+        </Alert>
+      </Snackbar>
     </>
   );
 }

@@ -11,14 +11,12 @@ import { GrowWidth } from "../pages/Employee/motion";
 const shade = (b, fallback) => `rgba(255,255,255,${b.shade || fallback})`;
 
 const TreasuryHero = ({
-  scope,
   wallets,
   budgets,
   totalBalance,
   totalBudget,
   range,
 }) => {
-  const { user } = scope;
   const title = "Available Personal & Shared Allowance";
   const [used, limit] = range;
 
@@ -96,7 +94,7 @@ const TreasuryHero = ({
           }}
         >
           <Typography variant="body2" sx={{ fontWeight: 500 }}>
-            "Personal Monthly Limit Used"
+            Monthly Budget Used
           </Typography>
           <Typography variant="body2" sx={{ fontWeight: 600 }}>
             {money(used)} of {money(limit)}
