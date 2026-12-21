@@ -1,6 +1,7 @@
 import { Injectable, Dependencies, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { WalletsService } from '../wallets/wallets.service';
+import { LoansService } from '../loans/loans.service';
 import {
   COMPLETED_STATUSES,
   HISTORY_MONTHS,
@@ -12,23 +13,39 @@ import {
   monthKeyOf,
   monthStart,
   parseMonthKey,
+  savingsRateOf,
+  totalsFor,
   toPaisa,
 } from './financial-health.calculator';
+import { calculateHealthScore, ratingForScore } from './financial-health.score';
 
 const taka = fromPaisa;
+const SNAPSHOT_BACKFILL_MONTHS = 5;
 
 @Injectable()
-@Dependencies(PrismaService, WalletsService)
+@Dependencies(PrismaService, WalletsService, LoansService)
 export class FinancialHealthService {
-  constructor(prisma, walletsService) {
+  constructor(prisma, walletsService, loansService) {
     this.prisma = prisma;
     this.walletsService = walletsService;
+    this.loansService = loansService;
   }
 
   /* ───────── Public API used by the controller ───────── */
 
   async getDashboard(userId, monthParam) {
-    const { month, wallets, analysis } = await this.getAnalysis(userId, monthParam);
+    const { month, wallets, analysis, balance, classified, transactionMonths } =
+      await this.getAnalysis(userId, monthParam);
+    const debt = await this.getDebtSummary(userId);
+    const health = await this.saveHealthSnapshots({
+      userId,
+      month,
+      balance,
+      classified,
+      transactionMonths,
+      activeLoanCount: debt.activeCount,
+      totalDebtRemaining: debt.totalRemaining,
+    });
     return {
       month,
       isCurrentMonth: analysis.isCurrentMonth,
@@ -37,6 +54,8 @@ export class FinancialHealthService {
       generatedAt: new Date().toISOString(),
       wallets,
       ...this.serialize(analysis),
+      health,
+      debt,
       dataNotes: this.dataNotes(),
     };
   }
@@ -73,7 +92,6 @@ export class FinancialHealthService {
 
   /* ───────── Shared with the Financial Scenarios module ───────── */
 
- 
   async getAnalysis(userId, monthParam) {
     const month = this.resolveMonth(monthParam);
 
@@ -82,15 +100,23 @@ export class FinancialHealthService {
     const others = allWallets.filter((w) => w.userId !== userId);
 
     let classified = [];
+    let transactionMonths = new Set();
     if (personal) {
       const txns = await this.prisma.txn.findMany({
         where: {
           occurredAt: {
-            gte: monthStart(addMonths(month, -HISTORY_MONTHS)),
+            gte: monthStart(
+              addMonths(month, -(HISTORY_MONTHS + SNAPSHOT_BACKFILL_MONTHS)),
+            ),
             lt: monthStart(addMonths(month, 1)),
           },
           AND: [
-            { OR: [{ sourceWalletId: personal.id }, { destinationWalletId: personal.id }] },
+            {
+              OR: [
+                { sourceWalletId: personal.id },
+                { destinationWalletId: personal.id },
+              ],
+            },
             {
               OR: COMPLETED_STATUSES.map((s) => ({
                 status: { equals: s, mode: 'insensitive' },
@@ -111,6 +137,9 @@ export class FinancialHealthService {
           destinationWallet: { select: { userId: true, departmentId: true } },
         },
       });
+      transactionMonths = new Set(
+        txns.map((txn) => monthKeyOf(txn.occurredAt)),
+      );
       classified = classifyAll(txns, personal.id, userId);
     }
 
@@ -119,6 +148,8 @@ export class FinancialHealthService {
     return {
       month,
       analysis,
+      classified,
+      transactionMonths,
       balance: personal ? toPaisa(personal.balance) : 0,
       wallets: {
         personal: personal && {
@@ -143,13 +174,189 @@ export class FinancialHealthService {
     };
   }
 
+  async getDebtSummary(userId) {
+    return this.loansService.getDebtSummary(userId);
+  }
+
+  async saveHealthSnapshots({
+    userId,
+    month,
+    balance,
+    classified,
+    transactionMonths,
+    activeLoanCount,
+    totalDebtRemaining,
+  }) {
+    const previousMonths = [];
+    for (let offset = SNAPSHOT_BACKFILL_MONTHS; offset >= 1; offset--) {
+      previousMonths.push(addMonths(month, -offset));
+    }
+
+    const existing = await this.prisma.financialHealthSnapshot.findMany({
+      where: { userId, month: { in: previousMonths } },
+      select: { month: true },
+    });
+    const existingMonths = new Set(existing.map((snapshot) => snapshot.month));
+    const monthsToBackfill = previousMonths.filter(
+      (key) => !existingMonths.has(key) && transactionMonths.has(key),
+    );
+    const monthsToSave = [...monthsToBackfill, month];
+    const budgets = await this.getBudgetPerformance(userId, monthsToSave);
+
+    for (const key of monthsToSave) {
+      const current = totalsFor(classified, key);
+      const previousMonthlyExpenses = [];
+      // Score against up to three complete preceding months, falling back to this month.
+      for (let offset = 3; offset >= 1; offset--) {
+        const previous = totalsFor(classified, addMonths(key, -offset));
+        if (previous.count > 0) previousMonthlyExpenses.push(previous.expense);
+      }
+
+      const score = calculateHealthScore({
+        incomePaisa: current.income,
+        expensePaisa: current.expense,
+        debtPaymentPaisa: current.debtPayment,
+        budgetItems: budgets.get(key),
+        activeLoanCount,
+        personalWalletBalancePaisa: balance,
+        previousMonthlyExpenses,
+        currentMonthExpensePaisa: current.expense,
+      });
+      const savingsRate = savingsRateOf(current.income, current.expense);
+      const data = {
+        score: score.score,
+        // The current wallet balance is the best available estimate for historical month-end.
+        components: { items: score.components, isEstimate: true },
+        income: taka(current.income).toFixed(2),
+        expenses: taka(current.expense).toFixed(2),
+        debtPayments: taka(current.debtPayment).toFixed(2),
+        savingsRate: savingsRate === null ? null : savingsRate.toFixed(1),
+        totalDebtRemaining: totalDebtRemaining.toFixed(2),
+      };
+
+      await this.prisma.financialHealthSnapshot.upsert({
+        where: { userId_month: { userId, month: key } },
+        create: { userId, month: key, ...data },
+        update: data,
+      });
+    }
+
+    const previousScore = await this.prisma.financialHealthSnapshot.findUnique({
+      where: { userId_month: { userId, month: addMonths(month, -1) } },
+      select: { score: true },
+    });
+    const selected = await this.prisma.financialHealthSnapshot.findUnique({
+      where: { userId_month: { userId, month } },
+      select: { score: true, components: true },
+    });
+
+    return {
+      score: selected.score,
+      rating: ratingForScore(selected.score),
+      components: selected.components.items,
+      previousScore: previousScore?.score ?? null,
+    };
+  }
+
+  async getBudgetPerformance(userId, months) {
+    if (!months.length) return new Map();
+
+    const rows = await this.prisma.budget.findMany({
+      where: { userId, month: { in: months } },
+      select: {
+        month: true,
+        items: { select: { categoryId: true, limitAmount: true } },
+      },
+    });
+    const budgets = new Map(rows.map((row) => [row.month, row.items]));
+    if (!rows.length) return budgets;
+
+    const sortedMonths = [...months].sort();
+    const myWallet = {
+      OR: [{ userId }, { members: { some: { userId, status: 'active' } } }],
+    };
+    const txns = await this.prisma.txn.findMany({
+      where: {
+        status: 'posted',
+        destinationWalletId: null,
+        occurredAt: {
+          gte: monthStart(sortedMonths[0]),
+          lt: monthStart(addMonths(sortedMonths[sortedMonths.length - 1], 1)),
+        },
+        OR: [
+          { sourceWalletId: { not: null }, createdBy: userId },
+          { sourceWalletId: { not: null }, sourceWallet: myWallet },
+          // Cash spending has no source wallet, so attribute it to the creator.
+          { paymentMethod: 'CASH', createdBy: userId },
+        ],
+      },
+      select: { categoryId: true, amount: true, occurredAt: true },
+    });
+
+    const spentByMonthAndCategory = new Map();
+    for (const txn of txns) {
+      const key = `${monthKeyOf(txn.occurredAt)}:${txn.categoryId || ''}`;
+      spentByMonthAndCategory.set(
+        key,
+        (spentByMonthAndCategory.get(key) || 0) + toPaisa(txn.amount),
+      );
+    }
+
+    for (const [key, items] of budgets) {
+      budgets.set(
+        key,
+        items.map((item) => ({
+          limitPaisa: toPaisa(item.limitAmount),
+          spentPaisa:
+            spentByMonthAndCategory.get(`${key}:${item.categoryId}`) || 0,
+        })),
+      );
+    }
+    return budgets;
+  }
+
+  async getScoreHistory(userId, monthsParam) {
+    const rawMonths =
+      monthsParam === undefined || monthsParam === ''
+        ? '6'
+        : String(monthsParam);
+    const months = Number(rawMonths);
+    if (
+      !/^\d+$/.test(rawMonths) ||
+      !Number.isInteger(months) ||
+      months < 1 ||
+      months > 12
+    ) {
+      throw new BadRequestException(
+        'months must be an integer between 1 and 12',
+      );
+    }
+    const currentMonth = monthKeyOf(new Date());
+    const rows = await this.prisma.financialHealthSnapshot.findMany({
+      where: {
+        userId,
+        month: { gte: addMonths(currentMonth, 1 - months), lte: currentMonth },
+      },
+      orderBy: { month: 'asc' },
+      select: { month: true, score: true },
+    });
+    return rows.map(({ month, score }) => ({
+      month,
+      score,
+      rating: ratingForScore(score),
+    }));
+  }
+
   /* ───────── Helpers ───────── */
 
   resolveMonth(monthParam) {
     const current = monthKeyOf(new Date());
-    if (monthParam === undefined || monthParam === null || monthParam === '') return current;
+    if (monthParam === undefined || monthParam === null || monthParam === '')
+      return current;
     if (!parseMonthKey(monthParam)) {
-      throw new BadRequestException('month must look like YYYY-MM, for example 2026-11');
+      throw new BadRequestException(
+        'month must look like YYYY-MM, for example 2026-11',
+      );
     }
     if (monthParam > current) {
       throw new BadRequestException('month cannot be in the future');
@@ -167,6 +374,7 @@ export class FinancialHealthService {
       summary: {
         income: taka(s.income),
         expenses: taka(s.expense),
+        debtPayments: taka(s.debtPayment),
         recurringExpenses: taka(s.recurringExpense),
         remaining: taka(s.remaining),
         savings: taka(s.savings),
@@ -182,6 +390,7 @@ export class FinancialHealthService {
         basis: a.previous.basis, // 'same_period' while the month is in progress
         previousExpenses: taka(a.previous.expense),
         previousFullMonthExpenses: taka(a.previous.fullMonthExpense),
+        previousDebtPayments: taka(a.previous.debtPayment),
         expenseChangePercent:
           a.previous.expenseChangePercent === null
             ? null
@@ -219,21 +428,27 @@ export class FinancialHealthService {
         previousAmount: taka(c.previousAmount),
         change: taka(c.change),
         changePercent:
-          c.changePercent === null ? null : Math.round(c.changePercent * 10) / 10,
+          c.changePercent === null
+            ? null
+            : Math.round(c.changePercent * 10) / 10,
         shareOfExpenses: c.shareOfExpenses,
       })),
       trends: {
-        monthly: a.trends.monthly.map((m) => ({
+        monthly: a.trends.monthly.map(({ debtPayment, ...m }) => ({
           ...m,
           income: taka(m.income),
           expense: taka(m.expense),
+          debtPayments: taka(debtPayment),
           savings: taka(m.savings),
         })),
         categoryTrend: {
           categories: a.trends.categoryTrend.categories,
           rows: a.trends.categoryTrend.rows.map((row) =>
             Object.fromEntries(
-              Object.entries(row).map(([k, v]) => [k, k === 'month' ? v : taka(v)]),
+              Object.entries(row).map(([k, v]) => [
+                k,
+                k === 'month' ? v : taka(v),
+              ]),
             ),
           ),
         },
@@ -245,13 +460,14 @@ export class FinancialHealthService {
   /** Plain-language rules the numbers were built on, shown in the UI. */
   dataNotes() {
     return [
-      'Only completed transactions touching your personal wallet are counted. Pending, failed and rejected ones are ignored.',
-      'Departmental wallet activity is never counted as your personal spending.',
-      'Money moved between your own wallets is not an expense.',
-      'Top-ups (deposits) only raise your wallet balance; they are not counted as income.',
-      'Money received from a department wallet is currently treated as salary income.',
-      'Transactions are not categorized yet, so spending appears as "Uncategorized".',
-      'DPS/savings and loan repayments cannot be told apart from other expenses yet.',
+      'Only posted or completed transactions touching your personal wallet are counted; pending, failed and rejected transactions are ignored.',
+      'Money leaving your personal wallet for another person, a department wallet, or a normal expense counts as an expense.',
+      'Money moved between your own wallets is neither income nor expense.',
+      'Transfers from department wallets count as salary income; transfers from another person and deposits are not income.',
+      'Loan disbursements are ignored, and loan repayments count as debt-payment expenses.',
+      'Outgoing settlements count as expenses; incoming settlements are ignored.',
+      'Shared expenses and IOUs are not counted as loans or debt.',
+      'Transactions without a category are shown as Uncategorized.',
     ];
   }
 }

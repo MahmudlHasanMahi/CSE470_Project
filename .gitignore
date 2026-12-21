@@ -3,6 +3,7 @@ dist
 .git
 npm-debug.log
 personal.md
+backend/uploads/
 
 .DS_Store
 .vscode/

@@ -23,7 +23,7 @@ export default function TeamLedgerPage() {
 
   const scopeLabel =
     data?.scope === "organization" ? "Organization-wide" : data?.departmentName ? `${data.departmentName} department` : "";
-  const ownerLabel = `${scopeLabel || "Team"} · prepared by ${user?.name || ""}`;
+  const ownerLabel = `${scopeLabel || "Team"} Â· prepared by ${user?.name || ""}`;
 
   return (
     <Box p={{ xs: 1.5, sm: 3 }}>

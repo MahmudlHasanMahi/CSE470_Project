@@ -33,7 +33,7 @@ function currentDhakaMonth() {
 }
 
 function monthRangeDhaka(ym) {
-  if (!/^\d{4}-\d{2}$/.test(ym)) {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(ym)) {
     throw new BadRequestException('month must be in YYYY-MM format');
   }
   const [y, m] = ym.split('-').map(Number);
@@ -158,8 +158,67 @@ export class TransactionsService {
     });
   }
 
+  async findLimitViolations(userId, walletId, amount, client = this.prisma) {
+    const membership = await client.walletMember.findFirst({
+      where: { userId, walletId, status: 'active' },
+      select: {
+        perTransactionLimit: true,
+        dailyLimit: true,
+        monthlyLimit: true,
+      },
+    });
+    if (!membership) return [];
+
+    const value = new Prisma.Decimal(amount);
+    const violations = [];
+    if (
+      membership.perTransactionLimit &&
+      value.gt(membership.perTransactionLimit)
+    ) {
+      violations.push('Per-transaction spending limit exceeded');
+    }
+
+    // Use fixed UTC calendar windows so limits behave consistently across hosts.
+    const now = new Date();
+    const dayStart = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+    );
+    const monthStart = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1),
+    );
+    const sumSince = async (start) => {
+      const aggregate = await client.txn.aggregate({
+        where: {
+          sourceWalletId: walletId,
+          status: { in: ['posted', 'completed'] },
+          occurredAt: { gte: start },
+        },
+        _sum: { amount: true },
+      });
+      return aggregate._sum.amount || new Prisma.Decimal(0);
+    };
+
+    if (membership.dailyLimit) {
+      const dailySpend = await sumSince(dayStart);
+      if (dailySpend.plus(value).gt(membership.dailyLimit))
+        violations.push('Daily spending limit exceeded');
+    }
+    if (membership.monthlyLimit) {
+      const monthlySpend = await sumSince(monthStart);
+      if (monthlySpend.plus(value).gt(membership.monthlyLimit))
+        violations.push('Monthly spending limit exceeded');
+    }
+    return violations;
+  }
+
   // A missing wallet side means the other side is an external account.
   getTxnType(t) {
+    if (
+      ['loan_disbursement', 'loan_repayment', 'settlement'].includes(t.type)
+    ) {
+      return t.type;
+    }
+    if (t.type === 'income') return 'income'; // manual income entries
     if (t.paymentMethod === 'CASH') return 'expense';
     if (t.sourceWalletId && t.destinationWalletId) return 'transfer';
     if (t.sourceWalletId) return t.externalAccountId ? 'payout' : 'expense';
@@ -168,8 +227,10 @@ export class TransactionsService {
 
   // Returns a list of human-readable limit violations. Empty means allowed.
   // A null limit means "no limit".
+  // Limits only apply to wallet members — the wallet's direct owner is exempt.
   async findLimitViolations(wallet, member, amount, userId, sourceWalletId) {
     const violations = [];
+    if (wallet.userId === userId) return violations;
 
     if (wallet.perTransactionLimit && amount.gt(wallet.perTransactionLimit)) {
       violations.push(
@@ -228,7 +289,38 @@ export class TransactionsService {
     return new Prisma.Decimal(agg._sum.amount ?? 0);
   }
 
-  async createTransactionForUser(userId, body) {
+  // Work out which manager should review a limit-breaching transaction.
+  // Department wallets go to the department manager. Personal wallets owned by
+  // a manager go to that manager. Anything else falls back to the creator's
+  // department manager so approvals always reach a real reviewer.
+  async resolveApproverId(wallet, creatorId) {
+    if (wallet.departmentId && wallet.department?.managerId) {
+      return wallet.department.managerId;
+    }
+
+    if (wallet.userId) {
+      const owner = wallet.user ?? (await this.prisma.user.findUnique({
+        where: { id: wallet.userId },
+        select: { id: true, role: { select: { name: true } } },
+      }));
+      if (owner && ['manager', 'org_admin'].includes(owner.role?.name)) {
+        return owner.id;
+      }
+    }
+
+    const creator = await this.prisma.user.findUnique({
+      where: { id: creatorId },
+      select: { department: { select: { managerId: true } } },
+    });
+    const creatorManager = creator?.department?.managerId ?? null;
+    if (creatorManager && creatorManager !== creatorId) return creatorManager;
+
+    return wallet.userId ?? null;
+  }
+
+  // `extra` lets callers (e.g. manual income/expense tracking) set additional
+  // txn columns such as isManual; regular callers leave it out.
+  async createTransactionForUser(userId, body, extra = {}) {
     const amount = new Prisma.Decimal(body.amount);
     if (amount.lte(0))
       throw new BadRequestException('Amount must be greater than 0');
@@ -280,15 +372,20 @@ export class TransactionsService {
     let approvalReason = null;
 
     if (sourceWalletId) {
+      // Find the wallet first if the user is associated with it at all, so we
+      // can tell "spending stopped" apart from "wallet not found".
       const wallet = await this.prisma.wallet.findFirst({
         where: {
           id: sourceWalletId,
           OR: [
             { userId },
-            { members: { some: { userId, status: 'active', canSpend: true } } },
+            { members: { some: { userId, status: 'active' } } },
           ],
         },
-        include: { department: { select: { managerId: true } } },
+        include: {
+          department: { select: { managerId: true } },
+          user: { select: { id: true, role: { select: { name: true } } } },
+        },
       });
       if (!wallet) throw new NotFoundException('Wallet not found');
       if (wallet.status !== 'active')
@@ -298,6 +395,21 @@ export class TransactionsService {
       const member = await this.prisma.walletMember.findUnique({
         where: { walletId_userId: { walletId: sourceWalletId, userId } },
       });
+
+      // Members (not the direct owner) need active spending permission.
+      if (wallet.userId !== userId) {
+        if (!member || member.status !== 'active') {
+          throw new ForbiddenException(
+            'You are not an active member of this wallet',
+          );
+        }
+        if (!member.canSpend) {
+          throw new ForbiddenException(
+            'Your spending access to this wallet has been stopped',
+          );
+        }
+      }
+
       const violations = await this.findLimitViolations(
         wallet,
         member,
@@ -343,9 +455,7 @@ export class TransactionsService {
       }
 
       if (violations.length > 0) {
-        // The wallet's manager: the wallet's user, or the department's manager.
-        const approverId =
-          wallet.userId || wallet.department?.managerId || null;
+        const approverId = await this.resolveApproverId(wallet, userId);
         if (!approverId) {
           throw new BadRequestException(
             'No manager is assigned to approve this transaction',
@@ -416,6 +526,7 @@ export class TransactionsService {
           createdBy: userId,
           approverId: approverIdForTxn,
           approvalReason,
+          ...extra,
         },
         include: {
           sourceWallet: { select: { id: true, name: true } },
@@ -582,7 +693,17 @@ export class TransactionsService {
 
   async listApprovals(userId) {
     const txns = await this.prisma.txn.findMany({
-      where: { approverId: userId },
+      where: {
+        OR: [
+          { approverId: userId },
+          {
+            status: 'pending_approval',
+            sourceWallet: {
+              OR: [{ userId }, { department: { managerId: userId } }],
+            },
+          },
+        ],
+      },
       orderBy: { createdAt: 'desc' },
       take: 100,
       include: {
@@ -623,13 +744,36 @@ export class TransactionsService {
   async decideApproval(userId, txnId, approve) {
     const txn = await this.prisma.txn.findUnique({ where: { id: txnId } });
     if (!txn) throw new NotFoundException('Transaction not found');
-    if (txn.approverId !== userId) {
-      throw new ForbiddenException(
-        'You are not the approver for this transaction',
-      );
-    }
     if (txn.status !== 'pending_approval') {
       throw new BadRequestException('Transaction is not pending approval');
+    }
+
+    let allowed = txn.approverId === userId;
+    if (!allowed) {
+      const [user, source] = await Promise.all([
+        this.prisma.user.findUnique({
+          where: { id: userId },
+          select: { role: { select: { name: true } } },
+        }),
+        txn.sourceWalletId
+          ? this.prisma.wallet.findUnique({
+              where: { id: txn.sourceWalletId },
+              select: {
+                userId: true,
+                department: { select: { managerId: true } },
+              },
+            })
+          : null,
+      ]);
+      allowed =
+        user?.role?.name === 'org_admin' ||
+        source?.userId === userId ||
+        source?.department?.managerId === userId;
+    }
+    if (!allowed) {
+      throw new ForbiddenException(
+        'You are not allowed to decide this transaction',
+      );
     }
 
     if (!approve) {
@@ -656,7 +800,11 @@ export class TransactionsService {
       }
       return tx.txn.update({
         where: { id: txnId },
-        data: { status: 'posted', approvedAt: new Date() },
+        data: {
+          status: 'posted',
+          approverId: txn.approverId ?? userId,
+          approvedAt: new Date(),
+        },
       });
     });
   }
@@ -668,16 +816,14 @@ export class TransactionsService {
     const { start: windowStart } = monthRangeDhaka(sixMonthsAgo);
     const { end: windowEnd } = monthRangeDhaka(month);
 
-    const myWallet = {
-      OR: [{ userId }, { members: { some: { userId, status: 'active' } } }],
-    };
-
+    // Only the user's own spending, so totals match Income & Expenses and
+    // Reports. Spending by others from a shared wallet is not counted.
     const txns = await this.prisma.txn.findMany({
       where: {
         status: 'posted',
         type: { in: ['expense', 'payout'] },
         occurredAt: { gte: windowStart, lt: windowEnd },
-        OR: [{ createdBy: userId }, { sourceWallet: myWallet }],
+        createdBy: userId,
       },
       include: {
         category: { select: { id: true, name: true, color: true } },

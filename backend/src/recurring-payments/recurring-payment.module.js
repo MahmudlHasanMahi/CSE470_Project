@@ -7,5 +7,6 @@ import { LedgerModule } from '../ledger/ledger.module';
   imports: [LedgerModule],
   controllers: [RecurringPaymentsController],
   providers: [RecurringPaymentsService],
+  exports: [RecurringPaymentsService],
 })
 export class RecurringPaymentsModule {}

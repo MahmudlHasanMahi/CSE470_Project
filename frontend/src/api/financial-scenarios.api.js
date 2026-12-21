@@ -9,10 +9,16 @@ import { FINANCIAL_SCENARIOS_KEY } from "./financial-health.api";
 
 // ---------- requests ---------- :)
 const getBaseline = async () => (await api.get("/financial-scenarios/baseline")).data;
-const calculate = async (items) =>
-  (await api.post("/financial-scenarios/calculate", { items })).data;
+const calculate = async (horizonMonths, items) =>
+  (
+    await api.post("/financial-scenarios/calculate", {
+      horizonMonths,
+      items,
+    })
+  ).data;
 const listScenarios = async () => (await api.get("/financial-scenarios")).data;
-const createScenario = async (body) => (await api.post("/financial-scenarios", body)).data;
+const createScenario = async (body) =>
+  (await api.post("/financial-scenarios", body)).data;
 const deleteScenario = async (id) => (await api.delete(`/financial-scenarios/${id}`)).data;
 
 // ---------- hooks ---------- :)
@@ -26,11 +32,15 @@ export function useScenarioBaseline() {
 }
 
 // What-if result for the items on screen. Nothing is saved by this call.
-export function useScenarioCalculation(items) {
+export function useScenarioCalculation(
+  horizonMonths,
+  items,
+  { enabled = true } = {},
+) {
   return useQuery({
-    queryKey: [FINANCIAL_SCENARIOS_KEY, "calculate", items],
-    queryFn: () => calculate(items),
-    enabled: items.length > 0,
+    queryKey: [FINANCIAL_SCENARIOS_KEY, "calculate", horizonMonths, items],
+    queryFn: () => calculate(horizonMonths, items),
+    enabled,
     placeholderData: keepPreviousData,
   });
 }

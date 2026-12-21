@@ -1,9 +1,49 @@
 # EkPocket: Project Overview & Progress (Updated)
 
-Last updated: 2026-11-14 (RolesGuard and /api/users/me confirmed, WalletMember updated)
+Last updated: 2026-12-19 (Part 0 added: Features 1–5 status on branch `atikullah`). Earlier notes: 2026-11-14 (RolesGuard and /api/users/me confirmed, WalletMember updated)
 
 Status snapshot for handing this project to an AI agent or picking it up later.
 Part 1 is the overall project. Part 2 is the current progress. Part 3 is the full agent guidelines file (`agent_coding_guidelines.md`), which still applies to everything, except where Part 2 (section 2.6) lists an update.
+
+---
+
+# Part 0: Current status (2026-12-19, branch `atikullah`)
+
+Read this first. Parts 1–3 below are older (2026-11-14) and are kept for their rules and background; where they disagree with this part, this part and the code win.
+
+## 0.1 Financial features (all uncommitted on `atikullah`)
+
+| # | Feature | Backend | Frontend page (`/employee/...`) | Main routes (`/api` prefix) |
+|---|---|---|---|---|
+| 1 | Income & expense tracking | `src/transactions/income-expense.{controller,service}.js` | `income-expense` → `IncomeExpenseView.jsx` | `GET/POST /transactions`, `PATCH/DELETE /transactions/:id` |
+| 2 | Expense categorization & analysis | `src/categories/`, `transactions.service.js#getExpenseAnalytics` | `analytics` → `ExpenseAnalyticsView.jsx` | `GET /users/me/transactions/analytics?month=`, `/categories` CRUD |
+| 3 | Monthly budgets | `src/budgets/` | `budgets` → `MonthlyBudgetsView.jsx` | `GET /budgets?month=`, `PUT /budgets/items`, `DELETE /budgets/items/:id` |
+| 4 | Savings goals (virtual allocations) | `src/savings-goals/` | `savings` → `SavingsGoalsView.jsx` | `/savings-goals` CRUD, `GET :id/allocations`, `POST :id/allocate`, `POST :id/deallocate` |
+| 5 | Recurring payments, reports, forecast | `src/recurring-payments/` (extended, not duplicated), `src/reports/` | `reports` → `ReportsForecastView.jsx` | `/recurring-payments` CRUD + `PATCH :id/active`, `GET /reports/summary`, `GET /reports/forecast` |
+
+Shared helpers: `src/lib/money.js` (Decimal parsing, 2-decimal strings), `src/lib/dhaka-time.js` (Asia/Dhaka day/week/month ranges); frontend `src/utils/money.js`, `src/utils/finance.js`. Hooks live in `frontend/src/api/*.api.js`. ManagerPage mounts the same real views (Income & Expenses, Spending Analysis at `/manager/analytics`, My Monthly Budgets at `/manager/monthly-budgets`, Savings Goals, Reports); the manager "Budgets" item is still the teammate's department-budget mock.
+
+Conventions used: amounts are `Decimal(14,2)` and sent as strings like `"1234.50"`; every query is scoped to `req.user.id`; wallet-linked expenses reuse `TransactionsService.createTransactionForUser` (limits, approvals, balance checks); `Txn.isManual` marks entries recorded through Feature 1.
+
+## 0.2 Migrations and the local database
+
+- Tracked: `20261118224328_init`, `20261214172547_add_wallet_limits`, `20261214180000_txn_approval`, `20261215090000_add_txn_payment_receipt`.
+- New (untracked until committed): `20261219000100_income_expense_tracking`, `20261219000200_savings_goals`, `20261219000300_recurring_forecast`. These 7 apply cleanly, in order, on an empty database, and the result matches `schema.prisma` (`migrate diff` is empty).
+- Problem: the untracked `20261116151255_sync_current_schema` sorts before `init` and creates tables that `init` also creates (it starts with `ALTER TABLE "users"`). It cannot run on an empty database, before or after `init`. Do not apply it. It should be deleted or replaced by the team.
+- The local `ekpocket_db` was dropped and rebuilt on 2026-12-19 at the user's request. That migration was then recorded as applied without running (`applied_steps_count = 0`), so `migrate deploy` skips it. A fresh clone that still contains that folder will fail on `migrate deploy` (error P3018).
+
+## 0.3 Known gaps
+
+- `RolesGuard` / `@RequirePermissions` exist but no feature route uses them. Feature routes rely on the global `JwtAuthGuard` plus `userId` ownership checks.
+- `POST /api/recurring-payments/process-due` (pre-existing) is open to any logged-in user and processes due auto-pay items for all users; auto-pay also runs every 60 s from `RecurringPaymentsService.onModuleInit`.
+- The employee Dashboard (`views/Dashboard.jsx`) now uses real APIs only: wallets, spending analytics, monthly budget, income/expense entries (recent + pending_approval) and the 14-day forecast. Wallets, Approvals and parts of Transactions/Manager views still use `mockData.js`.
+- Spending Analysis also counts spending from shared wallets the user belongs to; Reports and Income & Expenses count only what the user recorded. The totals can differ by design.
+
+## 0.4 How to check
+
+- Backend: `npx jest` (2 suites), `npm run build`; frontend: `npm run build`, `npx eslint <files>`.
+- Disposable database for API tests: start a throwaway `postgres:17` on the compose network and run the backend with a different `DATABASE_URL`. Never test against `ekpocket_db` without a backup.
+- Jest needs `backend/jest.config.js` (babel-jest with an explicit config plus `test/babel-import-meta.cjs`), because `@nestjs/testing` ships ESM and uses `import.meta`.
 
 ---
 

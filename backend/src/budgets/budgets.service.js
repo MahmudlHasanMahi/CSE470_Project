@@ -19,7 +19,7 @@ function currentDhakaMonth() {
 }
 
 function monthRangeDhaka(ym) {
-  if (!/^\d{4}-\d{2}$/.test(ym)) {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(ym)) {
     throw new BadRequestException('month must be in YYYY-MM format');
   }
   const [y, m] = ym.split('-').map(Number);
@@ -55,29 +55,38 @@ export class BudgetsService {
     };
 
     const txns = await this.prisma.txn.findMany({
-      where: {
-        status: 'posted',
-        occurredAt: { gte: start, lt: end },
-        AND: [
-          {
-            OR: [
-              { destinationWalletId: null },
-              { recurringPaymentId: { not: null } },
-            ],
-          },
-          {
-            OR: [
-              { sourceWalletId: { not: null }, createdBy: userId },
-              { sourceWalletId: { not: null }, sourceWallet: myWallet },
-              { paymentMethod: 'CASH', createdBy: userId },
-            ],
-          },
+  where: {
+    status: 'posted',
+    type: { not: 'income' },
+    occurredAt: { gte: start, lt: end },
+    AND: [
+      {
+        OR: [
+          { destinationWalletId: null },
+          { recurringPaymentId: { not: null } },
         ],
       },
-      include: {
-        category: { select: { id: true, name: true, color: true } },
+      {
+        OR: [
+          { sourceWalletId: { not: null }, createdBy: userId },
+          { sourceWalletId: { not: null }, sourceWallet: myWallet },
+          { paymentMethod: 'CASH', createdBy: userId },
+          // Manual expenses paid by bKash, bank or card
+          { isManual: true, type: 'expense', createdBy: userId },
+        ],
       },
-    });
+    ],
+  },
+  include: {
+    category: {
+      select: {
+        id: true,
+        name: true,
+        color: true,
+      },
+    },
+  },
+});
 
     const spentByCategory = new Map();
     for (const t of txns) {
@@ -151,9 +160,19 @@ export class BudgetsService {
     monthRangeDhaka(month); // validates YYYY-MM
 
     if (!body.categoryId) throw new BadRequestException('categoryId is required');
-    const limitAmount = new Prisma.Decimal(body.limitAmount);
+    // Validate before building a Decimal: bad input must be a 400, not a crash.
+    const limitText = String(body.limitAmount ?? '').trim();
+    if (!/^\d+(\.\d{1,2})?$/.test(limitText)) {
+      throw new BadRequestException(
+        'limitAmount must be a positive number with at most 2 decimal places',
+      );
+    }
+    const limitAmount = new Prisma.Decimal(limitText);
     if (limitAmount.lte(0)) {
       throw new BadRequestException('limitAmount must be greater than 0');
+    }
+    if (limitAmount.gt('999999999999.99')) {
+      throw new BadRequestException('limitAmount is too large');
     }
 
     const warningThreshold =
@@ -173,6 +192,9 @@ export class BudgetsService {
       },
     });
     if (!category) throw new NotFoundException('Category not found');
+    if (category.type !== 'expense') {
+      throw new BadRequestException('Budgets can only be set for expense categories');
+    }
 
     const budget = await this.prisma.budget.upsert({
       where: { userId_month: { userId, month } },

@@ -1,4 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import api from "./api";
 
 // ---------- requests ----------
@@ -18,6 +23,8 @@ export function useMonthlyBudget(month) {
   return useQuery({
     queryKey: ["budgets", month],
     queryFn: () => getMonthlyBudget(month),
+    // keep the previous month on screen while the next one loads
+    placeholderData: keepPreviousData,
   });
 }
 

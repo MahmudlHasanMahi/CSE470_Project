@@ -1,256 +1,190 @@
-
 import {
+  addMonths,
   formatMoney,
   fromPaisa,
-  round1,
-  savingsRateOf,
 } from '../financial-health/financial-health.calculator';
 
-export const CHANGE_TYPES = ['ADD_EXPENSE', 'REDUCE_EXPENSE', 'ADD_INCOME'];
+export const CHANGE_TYPES = [
+  'INCOME_CHANGE_PERCENT',
+  'NEW_MONTHLY_EXPENSE',
+  'ONE_TIME_PURCHASE',
+  'CATEGORY_CUT_PERCENT',
+  'ADD_EXPENSE',
+  'REDUCE_EXPENSE',
+  'ADD_INCOME',
+];
 
-const sumOf = (items, type) =>
-  items.filter((i) => i.changeType === type).reduce((s, i) => s + i.amount, 0);
+const roundPaisa = (amount) => Math.round(amount);
 
-/** One financial position: what the month looks like for a given income/expense. */
-function position({ income, expense, balance, actualIncome, actualExpense }) {
-  const savings = income - expense;
-  // Money still to leave / arrive before month end, applied to today's wallet balance.
-  const endBalance = balance + (income - actualIncome) - (expense - actualExpense);
-  return {
-    income,
-    expense,
-    savings,
-    savingsRate: savingsRateOf(income, expense),
-    endBalance,
-    shortfall: Math.max(-endBalance, 0),
-  };
-}
+function projectPath(baseline, items, horizonMonths) {
+  const months = [];
+  let balance = baseline.walletBalancePaisa;
+  let surplusTotal = 0;
+  let incomeTotal = 0;
+  let expenseTotal = 0;
+  let firstNegativeMonth = null;
+  const baseExpense = baseline.nonDebtExpensePaisa + baseline.debtPaymentPaisa;
 
-/**
- * baseline (paisa): { balance, actualIncome, actualExpense,
- *                     projectedIncome, projectedExpense, incomeIsEstimated, confidence }
- * items (paisa):    [{ changeType, amount, category?, description? }]
- */
-export function simulate(baseline, items) {
-  const { balance, actualIncome, actualExpense } = baseline;
+  for (let index = 1; index <= horizonMonths; index += 1) {
+    let incomePercent = 0;
+    let fixedIncome = 0;
+    let addedExpense = 0;
+    let reducedExpense = 0;
+    let oneTimeExpense = 0;
+    const categoryCuts = new Map();
 
-  const actual = {
-    income: actualIncome,
-    expense: actualExpense,
-    savings: actualIncome - actualExpense,
-    savingsRate: savingsRateOf(actualIncome, actualExpense),
-    balance,
-  };
+    for (const item of items) {
+      const startMonth = item.startMonth ?? 1;
+      if (startMonth > index) continue;
 
-  const original = position({
-    income: baseline.projectedIncome,
-    expense: baseline.projectedExpense,
-    balance,
-    actualIncome,
-    actualExpense,
-  });
+      switch (item.changeType) {
+        case 'INCOME_CHANGE_PERCENT':
+          incomePercent += item.percent;
+          break;
+        case 'NEW_MONTHLY_EXPENSE':
+        case 'ADD_EXPENSE':
+          addedExpense += item.amount;
+          break;
+        case 'ONE_TIME_PURCHASE':
+          if (startMonth === index) oneTimeExpense += item.amount;
+          break;
+        case 'CATEGORY_CUT_PERCENT':
+          categoryCuts.set(
+            item.categoryId,
+            (categoryCuts.get(item.categoryId) || 0) + item.percent,
+          );
+          break;
+        case 'REDUCE_EXPENSE':
+          reducedExpense += item.amount;
+          break;
+        case 'ADD_INCOME':
+          fixedIncome += item.amount;
+          break;
+        default:
+          break;
+      }
+    }
 
-  const added = sumOf(items, 'ADD_EXPENSE');
-  const requestedReduction = sumOf(items, 'REDUCE_EXPENSE');
-  const extraIncome = sumOf(items, 'ADD_INCOME');
-
-  // You cannot save on money that is already spent: reductions only apply to
-  // the part of the projection that has not happened yet.
-  const reducible = Math.max(baseline.projectedExpense - actualExpense, 0);
-  const appliedReduction = Math.min(requestedReduction, reducible);
-
-  const scenario = position({
-    income: baseline.projectedIncome + extraIncome,
-    expense: baseline.projectedExpense + added - appliedReduction,
-    balance,
-    actualIncome,
-    actualExpense,
-  });
-
-  const difference = {
-    expense: scenario.expense - original.expense,
-    income: scenario.income - original.income,
-    savings: scenario.savings - original.savings,
-    savingsRate:
-      scenario.savingsRate !== null && original.savingsRate !== null
-        ? round1(scenario.savingsRate - original.savingsRate)
-        : null,
-    endBalance: scenario.endBalance - original.endBalance,
-  };
-
-  const flags = {
-    expensesExceedIncome: scenario.expense > scenario.income && scenario.expense > 0,
-    canCoverAddedExpenses: added === 0 ? true : balance >= added,
-    hasShortfall: scenario.shortfall > 0,
-    newShortfall: scenario.shortfall > 0 && original.shortfall === 0,
-    reductionWasCapped: requestedReduction > appliedReduction,
-  };
-
-  const totals = { added, requestedReduction, appliedReduction, extraIncome };
-
-  return {
-    actual,
-    original,
-    scenario,
-    difference,
-    flags,
-    totals,
-    feedback: buildFeedback({ baseline, items, original, scenario, difference, flags, totals }),
-  };
-}
-
-/** Sentences are built from the computed numbers above, never hardcoded results. */
-function buildFeedback({ baseline, items, original, scenario, difference, flags, totals }) {
-  const out = [];
-  const add = (id, severity, message) => out.push({ id, severity, message });
-  const m = formatMoney;
-
-  if (items.length === 0) {
-    add('no_changes', 'info', 'Add an expense, a reduction or extra income to see its impact.');
-    return out;
-  }
-
-  if (totals.added > 0) {
-    const delta = difference.savings;
-    add(
-      'added_expense',
-      'warning',
-      `Adding ${m(totals.added)} of expenses will raise your projected spending by ${m(totals.added)} and ${
-        delta < 0 ? `reduce your projected savings by ${m(Math.abs(delta))}` : 'not lower your projected savings'
-      }.`,
-    );
-    if (!flags.canCoverAddedExpenses) {
-      add(
-        'insufficient_funds',
-        'error',
-        `You may not have sufficient available funds to cover this: your wallet holds ${m(baseline.balance)} but ${m(totals.added)} of new spending is planned.`,
+    let categoryReduction = 0;
+    for (const [categoryId, percent] of categoryCuts) {
+      const categoryExpense = baseline.expensesByCategoryPaisa[categoryId] || 0;
+      categoryReduction += Math.round(
+        (categoryExpense * Math.min(percent, 100)) / 100,
       );
     }
-  }
 
-  if (totals.requestedReduction > 0) {
-    const named = items
-      .filter((i) => i.changeType === 'REDUCE_EXPENSE' && i.category)
-      .map((i) => i.category.toLowerCase());
-    const unique = [...new Set(named)];
-    const what =
-      unique.length > 0 && unique.length === items.filter((i) => i.changeType === 'REDUCE_EXPENSE').length
-        ? `Reducing ${unique.join(' and ')} expenses`
-        : 'Reducing expenses';
-    add(
-      'reduced_expense',
-      'positive',
-      `${what} by ${m(totals.appliedReduction)} will lower your projected spending to ${m(scenario.expense)}.`,
+    const income =
+      roundPaisa(baseline.incomePaisa * (1 + incomePercent / 100)) +
+      fixedIncome;
+    const expense = Math.max(
+      baseExpense +
+        addedExpense +
+        oneTimeExpense -
+        reducedExpense -
+        categoryReduction,
+      0,
     );
-    if (flags.reductionWasCapped) {
-      add(
-        'reduction_capped',
-        'info',
-        `Only ${m(totals.appliedReduction)} of the ${m(totals.requestedReduction)} reduction counts, because the rest of this month's projected spending has already happened.`,
-      );
+    const surplus = income - expense;
+    balance += surplus;
+    surplusTotal += surplus;
+    incomeTotal += income;
+    expenseTotal += expense;
+
+    const month = addMonths(baseline.currentMonth, index);
+    if (balance < 0 && firstNegativeMonth === null) {
+      firstNegativeMonth = { index, month };
     }
+    months.push({ index, month, income, expense, surplus, balance });
   }
 
-  if (totals.extraIncome > 0) {
-    add(
-      'extra_income',
-      'positive',
-      `Additional income of ${m(totals.extraIncome)} will lift your projected savings to ${m(scenario.savings)}.`,
-    );
-  }
-
-  if (difference.savings > 0) {
-    add(
-      'savings_up',
-      'positive',
-      `Your projected savings improve by ${m(difference.savings)}${
-        difference.savingsRate !== null && difference.savingsRate !== 0
-          ? ` and your savings rate changes by ${difference.savingsRate > 0 ? '+' : ''}${difference.savingsRate} points`
-          : ''
-      }.`,
-    );
-  } else if (difference.savings < 0 && totals.added === 0) {
-    add('savings_down', 'warning', `Your projected savings fall by ${m(Math.abs(difference.savings))}.`);
-  }
-
-  if (flags.expensesExceedIncome) {
-    add(
-      'exceeds_income',
-      'warning',
-      `Your projected expenses (${m(scenario.expense)}) will exceed your monthly income (${m(scenario.income)}) by ${m(scenario.expense - scenario.income)}.`,
-    );
-  }
-
-  if (flags.hasShortfall) {
-    add(
-      'shortfall',
-      'error',
-      `You may face a shortfall of ${m(scenario.shortfall)} by the end of the month.`,
-    );
-  } else if (original.shortfall > 0) {
-    add('shortfall_resolved', 'positive', 'This scenario removes the shortfall in your original projection.');
-  }
-
-  if (baseline.incomeIsEstimated || baseline.confidence === 'low') {
-    add(
-      'estimate_notice',
-      'info',
-      baseline.incomeIsEstimated
-        ? 'Projected income is an estimate based on your usual monthly income, because this month\'s income has not fully arrived.'
-        : 'The projection is based on limited history, so treat these figures as rough.',
-    );
-  }
-
-  return out;
+  return {
+    months,
+    averageMonthlyIncomePaisa: roundPaisa(incomeTotal / horizonMonths),
+    averageMonthlyExpensePaisa: roundPaisa(expenseTotal / horizonMonths),
+    averageMonthlySurplusPaisa: roundPaisa(surplusTotal / horizonMonths),
+    endingBalancePaisa: balance,
+    firstNegativeMonth,
+  };
 }
 
-/** Convert one position (paisa) to taka for JSON output. */
-const posOut = (p) => ({
-  income: fromPaisa(p.income),
-  expense: fromPaisa(p.expense),
-  savings: fromPaisa(p.savings),
-  savingsRate: p.savingsRate,
-  projectedEndBalance: fromPaisa(p.endBalance),
-  shortfall: fromPaisa(p.shortfall),
-});
+/** Project the fixed baseline and scenario independently, using paisa throughout. */
+export function simulate(baseline, items, horizonMonths) {
+  const original = projectPath(baseline, [], horizonMonths);
+  const scenario = projectPath(baseline, items, horizonMonths);
+  const endingBalanceChange =
+    scenario.endingBalancePaisa - original.endingBalancePaisa;
+  const averageSurplusChange =
+    scenario.averageMonthlySurplusPaisa - original.averageMonthlySurplusPaisa;
+  const feedback = [];
 
-export function serializeSimulation(result, baseline) {
+  if (averageSurplusChange > 0) {
+    feedback.push(
+      `Your changes improve average monthly surplus by ${formatMoney(averageSurplusChange)}.`,
+    );
+  } else if (averageSurplusChange < 0) {
+    feedback.push(
+      `Your changes reduce average monthly surplus by ${formatMoney(Math.abs(averageSurplusChange))}.`,
+    );
+  } else {
+    feedback.push('Your changes do not affect average monthly surplus.');
+  }
+
+  if (scenario.firstNegativeMonth) {
+    feedback.push(
+      `The scenario balance first falls below zero in month ${scenario.firstNegativeMonth.index} (${scenario.firstNegativeMonth.month}).`,
+    );
+  } else {
+    feedback.push(
+      'The scenario balance stays at or above zero throughout the projection.',
+    );
+  }
+
+  if (endingBalanceChange !== 0) {
+    feedback.push(
+      `The scenario ending balance is ${formatMoney(Math.abs(endingBalanceChange))} ${
+        endingBalanceChange > 0 ? 'higher' : 'lower'
+      } than the baseline.`,
+    );
+  }
+
+  return { baseline: original, scenario, feedback };
+}
+
+function serializePath(path) {
   return {
+    months: path.months.map((month) => ({
+      index: month.index,
+      month: month.month,
+      income: fromPaisa(month.income),
+      expense: fromPaisa(month.expense),
+      surplus: fromPaisa(month.surplus),
+      balance: fromPaisa(month.balance),
+    })),
+    averageMonthlyIncome: fromPaisa(path.averageMonthlyIncomePaisa),
+    averageMonthlyExpense: fromPaisa(path.averageMonthlyExpensePaisa),
+    averageMonthlySurplus: fromPaisa(path.averageMonthlySurplusPaisa),
+    endingBalance: fromPaisa(path.endingBalancePaisa),
+    firstNegativeMonth: path.firstNegativeMonth,
+  };
+}
+
+export function serializeSimulation(result, baseline, horizonMonths, health) {
+  return {
+    horizonMonths,
     baseline: {
-      month: baseline.month,
-      walletBalance: fromPaisa(baseline.balance),
-      incomeIsEstimated: baseline.incomeIsEstimated,
+      month: baseline.currentMonth,
+      walletBalance: fromPaisa(baseline.walletBalancePaisa),
+      monthsConsidered: baseline.monthsConsidered,
       confidence: baseline.confidence,
-      method: baseline.method,
-      dayOfMonth: baseline.dayOfMonth,
-      daysInMonth: baseline.daysInMonth,
+      projection: serializePath(result.baseline),
     },
-    // 1. what has really happened so far (actual)
-    actual: {
-      income: fromPaisa(result.actual.income),
-      expense: fromPaisa(result.actual.expense),
-      savings: fromPaisa(result.actual.savings),
-      savingsRate: result.actual.savingsRate,
-      walletBalance: fromPaisa(result.actual.balance),
-      isEstimate: false,
+    scenario: {
+      projection: serializePath(result.scenario),
     },
-    // 2. end-of-month estimate WITHOUT your what-if changes
-    original: { ...posOut(result.original), isEstimate: true },
-    // 3. end-of-month estimate WITH your what-if changes
-    scenario: { ...posOut(result.scenario), isEstimate: true },
-    difference: {
-      expense: fromPaisa(result.difference.expense),
-      income: fromPaisa(result.difference.income),
-      savings: fromPaisa(result.difference.savings),
-      savingsRate: result.difference.savingsRate,
-      projectedEndBalance: fromPaisa(result.difference.endBalance),
-    },
-    flags: result.flags,
-    totals: {
-      addedExpenses: fromPaisa(result.totals.added),
-      requestedReduction: fromPaisa(result.totals.requestedReduction),
-      appliedReduction: fromPaisa(result.totals.appliedReduction),
-      additionalIncome: fromPaisa(result.totals.extraIncome),
+    health: {
+      before: health.before,
+      after: health.after,
+      note: 'Budget adherence and debt load are held at today’s values; savings rate and emergency fund use the average projected month.',
     },
     feedback: result.feedback,
   };
