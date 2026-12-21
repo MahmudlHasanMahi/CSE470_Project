@@ -240,3 +240,68 @@ describe('LedgerService.sendPayment', () => {
     ).rejects.toThrow(BadRequestException);
   });
 });
+
+describe('LedgerService search, filters and export', () => {
+  it('turns every filter into one query and sorts as asked', async () => {
+    const prisma = makePrisma({ roleName: 'employee' });
+    const service = new LedgerService(prisma);
+
+    await service.list('emp-1', {
+      q: 'netflix',
+      from: '2026-12-01',
+      to: '2026-12-31',
+      minAmount: '100',
+      maxAmount: '500',
+      status: 'completed',
+      method: 'bank_transfer',
+      categoryId: 'cat-1',
+      direction: 'out',
+      sortBy: 'amount',
+      sortDir: 'asc',
+    });
+
+    const args = prisma.ledgerEntry.findMany.mock.calls[0][0];
+    expect(args.where.AND[0]).toEqual({ userId: 'emp-1' });
+    expect(args.where.AND).toEqual(
+      expect.arrayContaining([
+        {
+          occurredAt: {
+            gte: new Date('2026-12-01T00:00:00.000+06:00'),
+            lte: new Date('2026-12-31T23:59:59.999+06:00'),
+          },
+        },
+        { amount: { gte: 100, lte: 500 } },
+        { direction: 'OUT' },
+        { status: 'COMPLETED' },
+        { paymentMethod: 'BANK TRANSFER' },
+        { categoryId: 'cat-1' },
+      ]),
+    );
+    expect(args.orderBy).toEqual([{ amount: 'asc' }, { id: 'asc' }]);
+  });
+
+  it('rejects a from date that is after the to date', async () => {
+    const service = new LedgerService(makePrisma({ roleName: 'employee' }));
+
+    await expect(
+      service.list('emp-1', { from: '2026-12-31', to: '2026-12-01' }),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('caps the export and says when rows were left out', async () => {
+    const prisma = makePrisma({ roleName: 'employee' });
+    prisma.ledgerEntry.count.mockResolvedValue(6000);
+    const service = new LedgerService(prisma);
+
+    const result = await service.exportMine('emp-1', {});
+
+    expect(prisma.ledgerEntry.findMany).toHaveBeenCalledWith(expect.objectContaining({ take: 5000 }));
+    expect(result.truncated).toBe(true);
+  });
+
+  it('keeps team exports behind the team permission', async () => {
+    const service = new LedgerService(makePrisma({ permissions: ['transaction:read'] }));
+
+    await expect(service.exportTeam('emp-1', {})).rejects.toThrow(ForbiddenException);
+  });
+});

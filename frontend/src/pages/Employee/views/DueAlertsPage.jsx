@@ -16,12 +16,9 @@ import {
 import { useRecurring } from "../../../api/recurring.api.js";
 import PaymentAlertActions from "../components/PaymentAlertActions.jsx";
 
-const COLORS = { UPCOMING: "info", OVERDUE: "error", ENDING: "warning" };
-const LABELS = {
-  UPCOMING: "NEXT PAYMENT",
-  OVERDUE: "OVERDUE",
-  ENDING: "RENEWAL",
-};
+const COLORS = { UPCOMING: "info", ENDING: "info", OVERDUE: "error" };
+const LABELS = { UPCOMING: "REMINDER", ENDING: "REMINDER", OVERDUE: "ACTION NEEDED" };
+
 const formatDate = (value) =>
   new Date(value).toLocaleDateString(undefined, { timeZone: "UTC" });
 

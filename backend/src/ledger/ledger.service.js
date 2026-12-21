@@ -3,12 +3,23 @@ import {
   Dependencies,
   BadRequestException,
   ForbiddenException,
-  NotFoundException
+  NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 
 const METHODS = ['CASH', 'CARD', 'BANK TRANSFER', 'MOBILE BANKING', 'WALLET'];
 const STATUSES = ['PENDING', 'COMPLETED', 'FAILED', 'REVERSED'];
+const SOURCES = ['MANUAL', 'IMPORT', 'RECURRING', 'TRANSACTION'];
+// Which database column each sort name in the URL maps to
+const SORT_FIELDS = {
+  date: 'occurredAt',
+  amount: 'amount',
+  status: 'status',
+  method: 'paymentMethod',
+  details: 'description',
+};
+const EXPORT_LIMIT = 5000;
+const DHAKA_OFFSET = '+06:00';
 
 // Maps a wallet transaction status to a ledger status
 const txnLedgerStatus = (status) => {
@@ -18,6 +29,7 @@ const txnLedgerStatus = (status) => {
   if (value === 'reversed') return 'REVERSED';
   return 'PENDING';
 };
+
 @Injectable()
 @Dependencies(PrismaService)
 export class LedgerService {
@@ -29,11 +41,10 @@ export class LedgerService {
     return `${prefix}-${Date.now()}-${Math.floor(Math.random() * 1e4)}`;
   }
 
-  //Validates one entry. Returns {data} or {error}
+  // Validates one entry. Returns { data } or { error }
   validate(raw) {
     const amount = Number(raw.amount);
     const direction = String(raw.direction || '').toUpperCase();
-    // const paymentMethod = String(raw.paymentMethod || '').toUpperCase();
     const paymentMethod = String(raw.paymentMethod || '').toUpperCase().replace(/_/g, ' ');
     const status = String(raw.status || 'COMPLETED').toUpperCase();
     const occurredAt = new Date(raw.occurredAt);
@@ -43,19 +54,14 @@ export class LedgerService {
     if (!['IN', 'OUT'].includes(direction))
       return { error: 'direction must be IN or OUT' };
     if (!METHODS.includes(paymentMethod))
-      return {
-                error: `paymentMethod must be one of ${METHODS.join(', ')}`,
-      };
+      return { error: `paymentMethod must be one of ${METHODS.join(', ')}` };
     if (!STATUSES.includes(status))
       return { error: `status must be one of ${STATUSES.join(', ')}` };
     if (isNaN(occurredAt.getTime())) return { error: 'date is invalid' };
 
-    //Need
     return {
       data: {
-        reference: raw.reference
-          ? String(raw.reference).trim()
-          : this.newReference(),
+        reference: raw.reference ? String(raw.reference).trim() : this.newReference(),
         direction,
         amount,
         paymentMethod,
@@ -66,19 +72,56 @@ export class LedgerService {
     };
   }
 
-  // Manual record of a single transaction
+  // Optional category: must be a default category or one of the user's own
+  async resolveCategoryId(userId, categoryId) {
+    if (!categoryId) return null;
+    const category = await this.prisma.category.findFirst({
+      where: { id: String(categoryId), OR: [{ userId: null }, { userId }] },
+      select: { id: true },
+    });
+    if (!category) throw new BadRequestException('Choose a valid category');
+    return category.id;
+  }
+
+  // Manual record of a single entry (bookkeeping only, no wallet changes)
   async create(userId, dto) {
     await this.assertCanRecord(userId);
     const { data, error } = this.validate(dto);
     if (error) throw new BadRequestException(error);
+    const categoryId = await this.resolveCategoryId(userId, dto.categoryId);
     try {
-      return await this.prisma.ledgerEntry.create({
-        data: { ...data, userId, source: 'MANUAL' },
-      });
+      return await this.ledgerEntryCreate({ ...data, userId, categoryId, source: 'MANUAL' });
     } catch (e) {
-      if (e.code === 'P2002')
-        throw new BadRequestException('Reference already exists');
+      if (e.code === 'P2002') throw new BadRequestException('Reference already exists');
       throw e;
+    }
+  }
+
+  ledgerEntryCreate(data) {
+    return this.prisma.ledgerEntry.create({ data });
+  }
+
+  async assertCanRecord(userId) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { role: { select: { name: true } } },
+    });
+    const roleName = String(user?.role?.name || '')
+      .toLowerCase()
+      .replace(/[\s-]+/g, '_');
+    const allowedRoles = new Set([
+      'manager',
+      'dept_admin',
+      'department_admin',
+      'department_manager',
+      'departmental_admin',
+      'departmental_manager',
+      'admin',
+      'org_admin',
+      'organization_admin',
+    ]);
+    if (!allowedRoles.has(roleName)) {
+      throw new ForbiddenException('Only managers and admins can manually record ledger transactions');
     }
   }
 
@@ -187,7 +230,15 @@ export class LedgerService {
         },
       });
 
-      const common = { reference, amount, paymentMethod, status: 'COMPLETED', source: 'TRANSACTION', occurredAt: when };
+      const common = {
+        reference,
+        amount,
+        paymentMethod,
+        status: 'COMPLETED',
+        source: 'TRANSACTION',
+        occurredAt: when,
+        categoryId: category.id,
+      };
       await tx.ledgerEntry.create({ data: { ...common, userId, direction: 'OUT', description } });
       if (employee) {
         await tx.ledgerEntry.create({
@@ -198,64 +249,206 @@ export class LedgerService {
     });
   }
 
+  /* ───────── search, filter and sort ───────── */
 
-  async assertCanRecord(userId) {
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-      select: { role: { select: { name: true } } },
-    });
-    const roleName = String(user?.role?.name || '')
-      .toLowerCase()
-      .replace(/[\s-]+/g, '_');
-    const allowedRoles = new Set([
-      'manager',
-      'dept_admin',
-      'department_admin',
-      'department_manager',
-      'departmental_admin',
-      'departmental_manager',
-      'admin',
-      'org_admin',
-      'organization_admin',
-    ]);
-    if (!allowedRoles.has(roleName)) {
-      throw new ForbiddenException(
-        'Only managers and admins can manually record ledger transactions',
-      );
+  // "2026-12-31" -> start or end of that day in Dhaka time
+  parseDay(value, edge) {
+    if (value === undefined || value === null || value === '') return null;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value))) {
+      throw new BadRequestException('Dates must look like 2026-12-31');
     }
+    const time = edge === 'start' ? '00:00:00.000' : '23:59:59.999';
+    const date = new Date(`${value}T${time}${DHAKA_OFFSET}`);
+    if (isNaN(date.getTime())) throw new BadRequestException('Invalid date');
+    return date;
   }
 
-  // Paginated ledger + running totals
-  async list(userId, query) {
-    await this.syncFromTransactions({
-      OR: [{ createdBy: userId }, { destinationWallet: { is: { userId } } }],
+  parseAmount(value) {
+    if (value === undefined || value === null || value === '') return null;
+    const number = Number(value);
+    if (!Number.isFinite(number) || number < 0) {
+      throw new BadRequestException('Amounts must be positive numbers');
+    }
+    return number;
+  }
+
+  // Turns the URL query into a list of Prisma conditions (all must match)
+  buildFilters(query, team = false) {
+    const filters = [];
+
+    const search = String(query.q || '').trim().slice(0, 100);
+    if (search) {
+      const contains = { contains: search, mode: 'insensitive' };
+      filters.push({
+        OR: [
+          { description: contains },
+          { reference: contains },
+          { category: { is: { name: contains } } },
+          ...(team ? [{ user: { is: { name: contains } } }] : []),
+        ],
+      });
+    }
+
+    const from = this.parseDay(query.from, 'start');
+    const to = this.parseDay(query.to, 'end');
+    if (from && to && from > to) {
+      throw new BadRequestException('The "from" date must not be after the "to" date');
+    }
+    if (from || to) {
+      filters.push({ occurredAt: { ...(from && { gte: from }), ...(to && { lte: to }) } });
+    }
+
+    const min = this.parseAmount(query.minAmount);
+    const max = this.parseAmount(query.maxAmount);
+    if (min !== null && max !== null && min > max) {
+      throw new BadRequestException('The minimum amount must not be above the maximum');
+    }
+    if (min !== null || max !== null) {
+      filters.push({ amount: { ...(min !== null && { gte: min }), ...(max !== null && { lte: max }) } });
+    }
+
+    const direction = String(query.direction || '').toUpperCase();
+    if (['IN', 'OUT'].includes(direction)) filters.push({ direction });
+
+    const status = String(query.status || '').toUpperCase();
+    if (STATUSES.includes(status)) filters.push({ status });
+
+    const method = String(query.method || '').toUpperCase().replace(/_/g, ' ');
+    if (METHODS.includes(method)) filters.push({ paymentMethod: method });
+
+    const source = String(query.source || '').toUpperCase();
+    if (SOURCES.includes(source)) filters.push({ source });
+
+    if (query.categoryId === 'none') filters.push({ categoryId: null });
+    else if (query.categoryId) filters.push({ categoryId: String(query.categoryId) });
+
+    return filters;
+  }
+
+  // Base scope (whose entries) + the user's filters
+  withFilters(base, query, team = false) {
+    const filters = this.buildFilters(query, team);
+    return filters.length ? { AND: [base, ...filters] } : base;
+  }
+
+  buildOrder(query) {
+    const field = SORT_FIELDS[query.sortBy] || 'occurredAt';
+    const direction = String(query.sortDir).toLowerCase() === 'asc' ? 'asc' : 'desc';
+    return [{ [field]: direction }, { id: 'asc' }]; // id keeps paging stable
+  }
+
+  entryInclude(includeUser) {
+    return {
+      category: { select: { id: true, name: true, color: true } },
+      ...(includeUser && {
+        user: { select: { name: true, department: { select: { name: true } } } },
+      }),
+    };
+  }
+
+  // One query path used by both the page list and the export
+  async runQuery(where, query, includeUser, { skip, take }) {
+    const [items, total, ins, outs] = await Promise.all([
+      this.prisma.ledgerEntry.findMany({
+        where,
+        orderBy: this.buildOrder(query),
+        skip,
+        take,
+        include: this.entryInclude(includeUser),
+      }),
+      this.prisma.ledgerEntry.count({ where }),
+      this.prisma.ledgerEntry.aggregate({
+        where: { ...where, direction: 'IN', status: 'COMPLETED' },
+        _sum: { amount: true },
+      }),
+      this.prisma.ledgerEntry.aggregate({
+        where: { ...where, direction: 'OUT', status: 'COMPLETED' },
+        _sum: { amount: true },
+      }),
+    ]);
+    const totalIn = Number(ins._sum.amount || 0);
+    const totalOut = Number(outs._sum.amount || 0);
+    return { items, total, totals: { in: totalIn, out: totalOut, net: totalIn - totalOut } };
+  }
+
+  async listByWhere(where, query, scope, includeUser = false) {
+    const page = Math.max(parseInt(query.page) || 1, 1);
+    const limit = Math.min(Math.max(parseInt(query.limit) || 20, 1), 100);
+    const { items, total, totals } = await this.runQuery(where, query, includeUser, {
+      skip: (page - 1) * limit,
+      take: limit,
     });
-    return this.listByWhere({ userId }, query);
+    return { items, total, page, limit, totals, ...scope };
+  }
+
+  // Every row that matches the filters (capped), for CSV and the printable statement
+  async exportRows(where, query, scope, includeUser) {
+    const { items, total, totals } = await this.runQuery(where, query, includeUser, {
+      skip: 0,
+      take: EXPORT_LIMIT,
+    });
+    return {
+      generatedAt: new Date().toISOString(),
+      total,
+      truncated: total > items.length,
+      items,
+      totals,
+      ...scope,
+    };
+  }
+
+  /* ───────── my ledger and team ledger ───────── */
+
+  // Wallet transactions that belong in "my" ledger
+  myTxnScope(userId) {
+    return { OR: [{ createdBy: userId }, { destinationWallet: { is: { userId } } }] };
+  }
+
+  teamTxnScope(scope) {
+    if (!scope.departmentId) return {};
+    return {
+      OR: [
+        { creator: { is: { departmentId: scope.departmentId } } },
+        { destinationWallet: { is: { user: { is: { departmentId: scope.departmentId } } } } },
+      ],
+    };
+  }
+
+  teamLabel(scope) {
+    return {
+      scope: scope.scope,
+      ...(scope.departmentName && { departmentName: scope.departmentName }),
+    };
+  }
+
+  async list(userId, query) {
+    await this.syncFromTransactions(this.myTxnScope(userId));
+    return this.listByWhere(this.withFilters({ userId }, query), query);
   }
 
   async listTeam(userId, query) {
     const scope = await this.resolveTeamScope(userId);
-    await this.syncFromTransactions(
-      scope.departmentId
-        ? {
-            OR: [
-              { creator: { is: { departmentId: scope.departmentId } } },
-              {
-                destinationWallet: {
-                  is: { user: { is: { departmentId: scope.departmentId } } },
-                },
-              },
-            ],
-          }
-        : {},
-    );
+    await this.syncFromTransactions(this.teamTxnScope(scope));
     return this.listByWhere(
-      scope.where,
+      this.withFilters(scope.where, query, true),
       query,
-      {
-        scope: scope.scope,
-        ...(scope.departmentName && { departmentName: scope.departmentName }),
-      },
+      this.teamLabel(scope),
+      true,
+    );
+  }
+
+  async exportMine(userId, query) {
+    await this.syncFromTransactions(this.myTxnScope(userId));
+    return this.exportRows(this.withFilters({ userId }, query), query, { scope: 'personal' }, false);
+  }
+
+  async exportTeam(userId, query) {
+    const scope = await this.resolveTeamScope(userId);
+    await this.syncFromTransactions(this.teamTxnScope(scope));
+    return this.exportRows(
+      this.withFilters(scope.where, query, true),
+      query,
+      this.teamLabel(scope),
       true,
     );
   }
@@ -282,7 +475,7 @@ export class LedgerService {
     return entries;
   }
 
-  // Copies wallet transactions into the ledger. Safe to run repeatedly.
+  // Copies wallet transactions into the ledger (status and category). Safe to run repeatedly.
   // Recurring payments are skipped because they write their own ledger rows.
   async syncFromTransactions(txnWhere) {
     try {
@@ -295,31 +488,31 @@ export class LedgerService {
       const references = txns.flatMap((txn) => [txn.reference, `${txn.reference}-IN`]);
       const existing = await this.prisma.ledgerEntry.findMany({
         where: { reference: { in: references } },
-        select: { userId: true, reference: true, status: true },
+        select: { userId: true, reference: true, status: true, categoryId: true },
       });
-      const known = new Map(existing.map((e) => [`${e.userId}:${e.reference}`, e.status]));
+      const known = new Map(
+        existing.map((e) => [`${e.userId}:${e.reference}`, `${e.status}|${e.categoryId ?? ''}`]),
+      );
 
       for (const txn of txns) {
         for (const entry of this.entriesForTxn(txn)) {
-          if (known.get(`${entry.userId}:${entry.reference}`) === entry.status) continue;
+          const signature = `${entry.status}|${txn.categoryId ?? ''}`;
+          if (known.get(`${entry.userId}:${entry.reference}`) === signature) continue;
           try {
             await this.prisma.ledgerEntry.upsert({
-              where: {
-                userId_reference: { userId: entry.userId, reference: entry.reference },
-              },
-              update: { status: entry.status },
+              where: { userId_reference: { userId: entry.userId, reference: entry.reference } },
+              update: { status: entry.status, categoryId: txn.categoryId ?? null },
               create: {
                 userId: entry.userId,
                 reference: entry.reference,
                 direction: entry.direction,
                 amount: txn.amount,
-                paymentMethod: String(txn.paymentMethod || 'WALLET')
-                  .toUpperCase()
-                  .replace(/_/g, ' '),
+                paymentMethod: String(txn.paymentMethod || 'WALLET').toUpperCase().replace(/_/g, ' '),
                 status: entry.status,
                 description: txn.description || `${txn.type} transaction`,
                 source: 'TRANSACTION',
                 occurredAt: txn.occurredAt,
+                categoryId: txn.categoryId ?? null,
               },
             });
           } catch (e) {
@@ -340,16 +533,9 @@ export class LedgerService {
         role: { select: { name: true, permissions: true } },
       },
     });
-    const permissions = Array.isArray(viewer?.role?.permissions)
-      ? viewer.role.permissions
-      : [];
-    const roleName = String(viewer?.role?.name || '')
-      .toLowerCase()
-      .replace(/[\s-]+/g, '_');
-    const organizationAdminRoles = new Set([
-      'org_admin',
-      'organization_admin',
-    ]);
+    const permissions = Array.isArray(viewer?.role?.permissions) ? viewer.role.permissions : [];
+    const roleName = String(viewer?.role?.name || '').toLowerCase().replace(/[\s-]+/g, '_');
+    const organizationAdminRoles = new Set(['org_admin', 'organization_admin']);
     const departmentManagerRoles = new Set([
       'manager',
       'dept_admin',
@@ -359,17 +545,11 @@ export class LedgerService {
       'departmental_manager',
     ]);
 
-    if (
-      permissions.includes('ledger:read:organization') ||
-      organizationAdminRoles.has(roleName)
-    ) {
+    if (permissions.includes('ledger:read:organization') || organizationAdminRoles.has(roleName)) {
       return { scope: 'organization', where: {} };
     }
 
-    if (
-      !permissions.includes('ledger:read:department') &&
-      !departmentManagerRoles.has(roleName)
-    )
+    if (!permissions.includes('ledger:read:department') && !departmentManagerRoles.has(roleName))
       throw new ForbiddenException('You cannot view team ledger entries');
 
     let department = await this.prisma.department.findUnique({
@@ -382,8 +562,7 @@ export class LedgerService {
         select: { id: true, name: true },
       });
     }
-    if (!department)
-      throw new ForbiddenException('You do not manage a department');
+    if (!department) throw new ForbiddenException('You do not manage a department');
 
     return {
       scope: 'department',
@@ -393,52 +572,9 @@ export class LedgerService {
     };
   }
 
-  async listByWhere(where, query, scope, includeUser = false) {
-    const page = Math.max(parseInt(query.page) || 1, 1);
-    const limit = Math.min(Math.max(parseInt(query.limit) || 20, 1), 100);
+  /* ───────── CSV import ───────── */
 
-    const [items, total, ins, outs] = await Promise.all([
-      this.prisma.ledgerEntry.findMany({
-        where,
-        orderBy: { occurredAt: 'desc' },
-        skip: (page - 1) * limit,
-        take: limit,
-        ...(includeUser && {
-          include: {
-            user: {
-              select: {
-                name: true,
-                department: { select: { name: true } },
-              },
-            },
-          },
-        }),
-      }),
-      this.prisma.ledgerEntry.count({ where }),
-      this.prisma.ledgerEntry.aggregate({
-        where: { ...where, direction: 'IN', status: 'COMPLETED' },
-        _sum: { amount: true },
-      }),
-      this.prisma.ledgerEntry.aggregate({
-        where: { ...where, direction: 'OUT', status: 'COMPLETED' },
-        _sum: { amount: true },
-      }),
-    ]);
-
-    const totalIn = Number(ins._sum.amount || 0);
-    const totalOut = Number(outs._sum.amount || 0);
-    return {
-      items,
-      total,
-      page,
-      limit,
-      totals: { in: totalIn, out: totalOut, net: totalIn - totalOut },
-      ...scope,
-    };
-  }
-
-  // ---- CSV import ----
-  // Minimal CSV parser (handles quoted fields). Header names are case-insensitive.
+  // Minimal CSV parser (handles quoted fields)
   parseCsv(text) {
     const rows = [];
     let row = [],
@@ -469,23 +605,26 @@ export class LedgerService {
     return rows;
   }
 
-  // Expected header: reference,date,description,direction,amount,paymentMethod,status
+  // Header: reference,date,description,direction,amount,paymentMethod,status,category (last two optional)
   async importCsv(userId, { csv, fileName }) {
     await this.assertCanRecord(userId);
-    if (!csv || typeof csv !== 'string')
-      throw new BadRequestException('csv text is required');
+    if (!csv || typeof csv !== 'string') throw new BadRequestException('csv text is required');
     const rows = this.parseCsv(csv);
-    if (rows.length < 2)
-      throw new BadRequestException(
-        'CSV needs a header row and at least one data row',
-      );
+    if (rows.length < 2) {
+      throw new BadRequestException('CSV needs a header row and at least one data row');
+    }
 
     const header = rows[0].map((h) => h.trim().toLowerCase());
     const col = (name) => header.indexOf(name.toLowerCase());
     for (const required of ['date', 'direction', 'amount', 'paymentmethod']) {
-      if (col(required) === -1)
-        throw new BadRequestException(`Missing column: ${required}`);
+      if (col(required) === -1) throw new BadRequestException(`Missing column: ${required}`);
     }
+
+    const categories = await this.prisma.category.findMany({
+      where: { OR: [{ userId: null }, { userId }] },
+      select: { id: true, name: true },
+    });
+    const categoryByName = new Map(categories.map((c) => [c.name.toLowerCase(), c.id]));
 
     const valid = [];
     const errors = [];
@@ -504,10 +643,19 @@ export class LedgerService {
       });
       const line = i + 2;
       if (error) return errors.push({ line, error });
-      if (seen.has(data.reference))
+
+      const categoryName = String(get('category') || '').trim();
+      let categoryId = null;
+      if (categoryName) {
+        categoryId = categoryByName.get(categoryName.toLowerCase()) ?? null;
+        if (!categoryId) return errors.push({ line, error: `unknown category "${categoryName}"` });
+      }
+
+      if (seen.has(data.reference)) {
         return errors.push({ line, error: 'duplicate reference in file' });
+      }
       seen.add(data.reference);
-      valid.push(data);
+      valid.push({ ...data, categoryId });
     });
 
     // Reject references that already exist for this user
@@ -518,10 +666,7 @@ export class LedgerService {
     const existingSet = new Set(existing.map((e) => e.reference));
     const toInsert = valid.filter((v) => {
       if (existingSet.has(v.reference)) {
-        errors.push({
-          line: '-',
-          error: `reference ${v.reference} already exists`,
-        });
+        errors.push({ line: '-', error: `reference ${v.reference} already exists` });
         return false;
       }
       return true;
@@ -539,12 +684,7 @@ export class LedgerService {
       });
       if (toInsert.length) {
         await tx.ledgerEntry.createMany({
-          data: toInsert.map((d) => ({
-            ...d,
-            userId,
-            source: 'IMPORT',
-            importBatchId: b.id,
-          })),
+          data: toInsert.map((d) => ({ ...d, userId, source: 'IMPORT', importBatchId: b.id })),
         });
       }
       return b;

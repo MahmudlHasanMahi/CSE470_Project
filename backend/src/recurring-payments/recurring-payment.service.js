@@ -39,6 +39,8 @@ const isDueOnScheduleDay = (date, now, today) => {
   );
 };
 
+const anchorDayOf = (rp) => (rp.startDate ? new Date(rp.startDate).getUTCDate() : undefined);
+
 // One readable description used by both the transaction and the ledger rows of a payment
 const paymentDescription = (rp) => {
   if (rp.kind === 'SALARY') return `Salary payment to ${rp.recipient}`;
@@ -65,16 +67,17 @@ export class RecurringPaymentsService {
     clearInterval(this.timer);
   }
 
-  addInterval(date, frequency) {
+  // Moves a date forward by "count" days / weeks / months / years
+  addInterval(date, frequency, count = 1, anchorDay) {
     const d = new Date(date);
-    if (frequency === 'DAILY') d.setUTCDate(d.getUTCDate() + 1);
-    else if (frequency === 'WEEKLY') d.setUTCDate(d.getUTCDate() + 7);
-    else if (frequency === 'YEARLY') d.setUTCFullYear(d.getUTCFullYear() + 1);
+    if (frequency === 'DAILY') d.setUTCDate(d.getUTCDate() + count);
+    else if (frequency === 'WEEKLY') d.setUTCDate(d.getUTCDate() + 7 * count);
+    else if (frequency === 'YEARLY') d.setUTCFullYear(d.getUTCFullYear() + count);
     else {
-      // MONTHLY: clamp to the last day of the next month (Jan 31 -> Feb 28)
-      const day = d.getUTCDate();
+      // MONTHLY: keep the original day of the month, clamped to short months
+      const day = Number.isInteger(anchorDay) ? anchorDay : d.getUTCDate();
       d.setUTCDate(1);
-      d.setUTCMonth(d.getUTCMonth() + 1);
+      d.setUTCMonth(d.getUTCMonth() + count);
       const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
       d.setUTCDate(Math.min(day, last));
     }
@@ -84,14 +87,17 @@ export class RecurringPaymentsService {
   async create(userId, dto) {
     const amount = Number(dto.amount);
     const frequency = String(dto.frequency || '').toUpperCase();
-    // const paymentMethod = String(dto.paymentMethod || '').toUpperCase();
     const paymentMethod = String(dto.paymentMethod || '').toUpperCase().replace(/_/g, ' ');
+    const intervalCount =
+      dto.intervalCount === undefined || dto.intervalCount === '' ? 1 : Number(dto.intervalCount);
     const startDate = new Date(dto.startDate);
     const endDate = dto.endDate ? new Date(dto.endDate) : null;
-    const serviceStartDate = new Date(scheduleDay(new Date()));
 
     if (!Number.isFinite(amount) || amount <= 0) throw new BadRequestException('amount must be a positive number');
     if (!FREQUENCIES.includes(frequency)) throw new BadRequestException(`frequency must be one of ${FREQUENCIES.join(', ')}`);
+    if (!Number.isInteger(intervalCount) || intervalCount < 1 || intervalCount > 365) {
+      throw new BadRequestException('Repeat interval must be a whole number from 1 to 365');
+    }
     if (!METHODS.includes(paymentMethod)) throw new BadRequestException(`paymentMethod must be one of ${METHODS.join(', ')}`);
     if (isNaN(startDate.getTime())) throw new BadRequestException('startDate is invalid');
     if (utcDay(startDate) < scheduleDay(new Date())) {
@@ -101,11 +107,10 @@ export class RecurringPaymentsService {
       throw new BadRequestException('endDate must be on or after startDate');
     }
 
-
     const reminderDaysBefore =
-    dto.reminderDaysBefore === undefined || dto.reminderDaysBefore === ''
-      ? 7
-      : Number(dto.reminderDaysBefore);
+      dto.reminderDaysBefore === undefined || dto.reminderDaysBefore === ''
+        ? 3
+        : Number(dto.reminderDaysBefore);
     if (!Number.isInteger(reminderDaysBefore) || reminderDaysBefore < 0 || reminderDaysBefore > 30) {
       throw new BadRequestException('reminderDaysBefore must be a whole number from 0 to 30');
     }
@@ -125,6 +130,11 @@ export class RecurringPaymentsService {
     const roleName = String(actor.role?.name || '').toLowerCase();
     const isOrgAdmin = ['org_admin', 'organization_admin'].includes(roleName);
     const isManager = ['manager', 'dept_admin', 'department_admin', 'department_manager'].includes(roleName);
+    // Employees can only schedule personal payments; managers and admins can choose
+    const isPersonal =
+      roleName === 'employee' ||
+      ((isOrgAdmin || isManager) && String(dto.kind || '').toUpperCase() === 'PERSONAL');
+
     let kind = 'PERSONAL';
     let name = String(dto.name || '').trim();
     let recipient = String(dto.recipient || '').trim();
@@ -132,14 +142,10 @@ export class RecurringPaymentsService {
     let departmentId = null;
     let categoryId = null;
 
-    if (roleName === 'employee') {
-      // if (!name) throw new BadRequestException('Service name is required');
-      // if (dto.recipientUserId || dto.departmentId || dto.categoryId) {
-      //   throw new ForbiddenException('Employees can only schedule personal payments');
-      // }
-      // recipient = name;
+    if (isPersonal) {
+      if (!name) throw new BadRequestException('Service name is required');
       if (dto.recipientUserId || dto.departmentId) {
-        throw new ForbiddenException('Employees can only schedule personal payments');
+        throw new ForbiddenException('Personal payments cannot target another person or a department');
       }
       recipient = name;
       if (dto.categoryId) {
@@ -153,7 +159,7 @@ export class RecurringPaymentsService {
     } else if (isOrgAdmin || isManager) {
       kind = String(dto.kind || '').toUpperCase();
       if (!['SALARY', 'DEPARTMENTAL'].includes(kind)) {
-        throw new BadRequestException('kind must be SALARY or DEPARTMENTAL');
+        throw new BadRequestException('kind must be SALARY, DEPARTMENTAL or PERSONAL');
       }
 
       departmentId = isOrgAdmin
@@ -176,12 +182,7 @@ export class RecurringPaymentsService {
       if (kind === 'SALARY') {
         if (!dto.recipientUserId) throw new BadRequestException('Choose an employee');
         const employee = await this.prisma.user.findFirst({
-          where: {
-            id: dto.recipientUserId,
-            status: 'active',
-            departmentId,
-            role: { name: 'employee' },
-          },
+          where: { id: dto.recipientUserId, status: 'active', departmentId, role: { name: 'employee' } },
           select: { id: true, name: true },
         });
         if (!employee) {
@@ -189,17 +190,13 @@ export class RecurringPaymentsService {
         }
         recipientUserId = employee.id;
         recipient = employee.name;
-      } else {
-        if (!recipient) throw new BadRequestException('Vendor or recipient is required');
+      } else if (!recipient) {
+        throw new BadRequestException('Vendor or recipient is required');
       }
 
       if (!dto.categoryId) throw new BadRequestException('An expense category is required');
       const category = await this.prisma.category.findFirst({
-        where: {
-          id: dto.categoryId,
-          type: 'expense',
-          userId: null,
-        },
+        where: { id: dto.categoryId, type: 'expense', userId: null },
         select: { id: true },
       });
       if (!category) throw new BadRequestException('Choose a valid expense category');
@@ -214,10 +211,6 @@ export class RecurringPaymentsService {
       throw new ForbiddenException('This role cannot create recurring payments');
     }
 
-    if (!['PERSONAL', 'SALARY', 'DEPARTMENTAL'].includes(kind)) {
-      throw new BadRequestException('Invalid recurring payment kind');
-    }
-
     return this.prisma.$transaction(async (tx) => {
       const recurringPayment = await tx.recurringPayment.create({
         data: {
@@ -230,8 +223,9 @@ export class RecurringPaymentsService {
           recipient,
           amount,
           frequency,
+          intervalCount,
           paymentMethod,
-          startDate: serviceStartDate,
+          startDate,
           nextDueDate: startDate,
           endDate,
           autoPay: dto.autoPay !== false,
@@ -242,16 +236,10 @@ export class RecurringPaymentsService {
       const now = new Date();
       if (
         recurringPayment.autoPay &&
-        isDueOnScheduleDay(
-          recurringPayment.nextDueDate,
-          now,
-          scheduleDay(now),
-        )
+        isDueOnScheduleDay(recurringPayment.nextDueDate, now, scheduleDay(now))
       ) {
         await this.processDue(userId, recurringPayment.id, tx);
-        return tx.recurringPayment.findUnique({
-          where: { id: recurringPayment.id },
-        });
+        return tx.recurringPayment.findUnique({ where: { id: recurringPayment.id } });
       }
       return recurringPayment;
     });
@@ -344,7 +332,9 @@ export class RecurringPaymentsService {
       // Don't charge for periods that passed while the schedule was paused
       const today = new Date(scheduleDay(new Date()));
       let next = rp.nextDueDate;
-      while (next < today) next = this.addInterval(next, rp.frequency);
+      while (next < today) {
+        next = this.addInterval(next, rp.frequency, rp.intervalCount, anchorDayOf(rp));
+      }
       data.nextDueDate = next;
       if (rp.endDate && utcDay(next) > utcDay(rp.endDate)) data.status = 'COMPLETED';
     }
@@ -427,7 +417,7 @@ export class RecurringPaymentsService {
         (!rp.endDate || utcDay(next) <= utcDay(rp.endDate))
       ) {
         const dueAt = next;
-        next = this.addInterval(next, rp.frequency);
+        next = this.addInterval(next, rp.frequency, rp.intervalCount, anchorDayOf(rp));
         const finished =
           rp.endDate &&
           utcDay(next) > utcDay(rp.endDate) &&
@@ -540,6 +530,7 @@ export class RecurringPaymentsService {
               source: 'RECURRING',
               occurredAt: dueAt,
               recurringPaymentId: rp.id,
+              categoryId: rp.categoryId,
             },
           });
 
@@ -563,6 +554,7 @@ export class RecurringPaymentsService {
                 source: 'RECURRING',
                 occurredAt: dueAt,
                 recurringPaymentId: rp.id,
+                categoryId: rp.categoryId,
               },
             });
           }
